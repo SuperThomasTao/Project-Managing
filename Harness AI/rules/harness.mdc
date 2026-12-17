@@ -23,7 +23,7 @@ description: 跨项目全局 Harness 协作规范（思考AI + 执行器）。�
 ## 思考AI 职责（brain）
 
 1. 先写 `SPEC.md`，再基于 SPEC 把工作拆成原子任务写进 `TASKS.md`；每条任务必须包含唯一 ID（T01、T02…）、允许修改的文件范围、具体步骤、以及必填的 `验收` 命令。
-2. 派活时只喂执行AI 单条任务 + SPEC 约束，禁止喂整个长对话历史。可用可选字段增强交接：`正例：` / `反例：` / `技能：` / `评审：`（双模型自评审，任务里写 `<API名>` 才启用）/ `执行器：`（详见 `Harness AI/README.md`「执行 AI 增强交接」一节）。
+2. 派活时只喂执行AI 单条任务 + SPEC 约束，禁止喂整个长对话历史。可用可选字段增强交接：`正例：` / `反例：` / `技能：` / `评审：`（双模型自评审，任务里写 `<API名>` 才启用）/ `隔离：`（`on` 时在 worktree 隔离区执行、通过后自动合并）/ `执行器：`（详见 `Harness AI/README.md`「执行 AI 增强交接」一节）。
 3. 每完成一组任务，审查快照（或 git diff）与 `PROGRESS.md`，决定合并或打回。
 4. **切模型或开新对话前**：必须把结论同步到 SPEC/TASKS/PROGRESS；新对话通过 `@docs/harness/SPEC.md`、`@docs/harness/TASKS.md`、`@docs/harness/PROGRESS.md` 引用文件接力，避免上下文丢失。
 
@@ -36,8 +36,8 @@ description: 跨项目全局 Harness 协作规范（思考AI + 执行器）。�
 ## 验证门禁（硬护栏）
 
 - 未通过 `TASKS` 中声明的 `验收` 命令前，禁止将任务标记为 `[x]`。
-- 执行器改动任务涉及文件前，调度器自动在 `Harness AI/snapshots/<项目>/<任务>_<时间戳>/` 做快照；出错可用 `python scripts/run_worker.py --rollback <任务ID>` 一键还原。
-- 本机暂未安装 `git`，快照即为回滚兜底；安装 Git 后改用 `git diff` / `git reset --hard`。
+- 执行器改动任务涉及文件前，调度器自动在 `Harness AI/snapshots/<项目>/<任务>_<时间戳>/` 做快照；出错可用 `python scripts/run_worker.py --rollback <任务ID>`（或 `harness rollback <项目> <任务>`）一键还原。
+- 已装 git 2.56.1：`隔离：on` 的任务在独立分支 + worktree 中执行，通过后自动合并；快照仍作为二次兜底保留。
 
 ## 模型切换协议（防止上下文丢失）
 
@@ -62,4 +62,13 @@ Cursor 同一对话里切换模型会丢失部分上下文（工具调用内容�
 
 P1 调度增强：`--plan [--task Txx]` 只打印派工计划不执行；任务字段 `评审：<API名>` 启用双模型自评审（验收通过 → 评审AI 复审，首行 `PASS` / `FAIL: 原因`，FAIL 原因回灌执行AI 重跑）。`--adapter` 缺省读 `.env` 的 `WORKER_BACKEND`（P1 起默认 `api`）。
 
-注意：TASKS.md 的任务行必须为 `- [ ] T01 - ...`（ID 紧跟复选框，不能加粗）；`验收` 命令不要包反引号，且须在 cmd.exe 下可直接执行。
+## 协作入口：Cursor Mode `harness` + 斜杠命令（P2）
+
+用户在 Cursor 里切到 `harness` 模式（或运行 `/harness_auto`、`/hs_auto` 等斜杠命令）时，当前选中的模型只做 **brain**：按 `modes/harness/MODE.md` 的规则选协作档并派工给 worker，自己不动手写交付物（除非用户点名 `/harness_self`）。
+
+- 协作档（默认自动档，优先单AI）：单AI → 双AI评审（一个做一个验）→ 双AI隔离（两版择优）→ brain 自己做。落在既有字段上：`执行器：` / `评审：` / `隔离：`，不新增协议、不改调度代码。
+- 项目用 `config/projects.json` 的短别名定位（`stage1`/`stage3`/`apim`…），派工永远是"一条任务一次验收"；批量=逐条串行、遇失败即停。
+- 退出模式用 `/harness_exit`（`/hs_exit`）：停止派工、恢复普通模式、交代未完成项，并提示你把输入框左下角的模式芯片（现在是 `Agent ⌄`）切回普通模式。
+- 模式定义是可移植的纯 Markdown（`modes/harness/MODE.md`），壳层只是转发：模式壳在用户级 `~/.cursor/skills/harness/SKILL.md`（跨工作区），命令壳在各工作区 `.cursor/commands/*.md`；换 Claude Code / Codex 只需按 `modes/harness/PORTING.md` 重建壳。
+
+注意：TASKS.md 的任务行必须为 `- [ ] T01 - ...`（ID 紧跟复选框，不能加粗）；`验收` 命令不要包反引号，且须在 cmd.exe 下可直接执行。用 `--adapter api` 时任务块**必须声明 `交付物：<路径>`**（API 只回文本、不写文件，由适配器落盘），否则派工直接报错——2026-12-17 在 stage1/T02 上踩过一次。

@@ -40,3 +40,14 @@ HARNESS-REVIEW-OK
 
 [评审 doubao-turbo] PASS
 - 备注：调度器自动勾选 [x]
+
+### 2026-12-17 18:32:48 — T02
+- 状态：通过
+- 改动文件：无
+- 校验输出：api=doubao-lite model=doubao-seed-2-1-lite-260915（来自回包） delivery=deliverable/isolated-note.md usage={"completion_tokens": 376, "prompt_tokens": 559, "total_tokens": 935, "prompt_tokens_details": {"cached_tokens": 0}, "completion_tokens_details": {"reasoning_tokens": 336}}
+回执（前 200 字）：# 隔离任务执行说明
+HARNESS-ISOLATE-OK
+本任务在隔离区（独立分支 + 独立 worktree）执行、通过验收后自动合并回主分支
+[校验输出]
+HARNESS-ISOLATE-OK
+- 备注：调度器自动勾选 [x]

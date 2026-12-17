@@ -21,14 +21,18 @@ Harness AI/
 ├── config/
 │   ├── .env.example      # 执行器后端配置模板（不放真实 Key）
 │   ├── apis.json         # 多 API 注册表（本机私有）：命名/别名/模型/Key/兜底链
+│   ├── projects.json     # 项目注册表：短别名 → 项目路径（模式与斜杠命令用）
 │   └── mcp.json          # MCP 工具服务器登记（本机私有）
 ├── API Management/       # 可视化 API 管理台（浏览器界面，start.bat 一键启动）
 ├── LESSONS.md            # 全局教训库（自动注入给执行 AI）
+├── modes/
+│   └── harness/          # 协作模式契约层（agent 无关）：MODE.md + PORTING.md
 ├── skills/               # 全局技能包目录（*.md，见 skills/README.md）
 ├── rules/
 │   └── harness.mdc       # Cursor 规则全文（源文件，全局与项目入口均引用此文件）
 ├── scripts/
 │   ├── run_worker.py     # 可插拔调度器：Mock / HttpApi / Cli 三种适配器
+│   ├── draft_tasks.py    # 思考AI 辅轨：API 起草 TASKS 草稿（只出草稿）
 │   ├── mcp_client.py     # 极简 MCP（stdio JSON-RPC）客户端，零依赖
 │   └── verify.ps1        # 统一校验入口（Windows PowerShell）
 ├── snapshots/            # 执行器文件快照回滚区（Git 不可用时的兜底）
@@ -75,6 +79,34 @@ Harness AI/
 - **不碰业务任务**：所有操作只改 `config/apis.json` 和 `.env`，任务文件里引用的 API 名字一直有效（改名自动保别名）；
 - 界面不回显任何 Key 值，只显示「已配置 / 缺失」；只监听本机回环地址。
 
+## 项目注册表（`config/projects.json`，P2 保留项）
+
+短别名 → 项目路径，供 Cursor Mode `harness` 与斜杠命令定位项目，避免每次写长路径：
+
+| 别名 | 项目 |
+|---|---|
+| `stage1` | `lab/stage1-sample` |
+| `stage2` | `lab/stage2-api` |
+| `stage3` | `lab/stage3-review` |
+| `stage4` | `lab/stage4-skills` |
+| `apim` | `API Management` |
+
+- `path` 相对 `Harness AI/`；也接受绝对路径（项目不在本目录树内时）。
+- 别名唯一、不区分大小写；找不到时按前缀/项目名模糊匹配，命中多个要求写全。
+- 新增项目：手工追加一条条目即可（无需改代码）。
+- **单条 / 批量双粒度**（P2 决策）：派工永远是"一条任务一次校验"，批量只是逐条串行 + 遇失败即停，不做"一次吞多个任务"。
+
+> 2026-12-17 回滚记录：曾实现命令行入口 `harness.cmd` + `scripts/harness.py`（菜单/子命令/摘要），用户判定不要该调用层，已删除。协作入口改由 **Cursor Mode `harness` + 斜杠命令** 承载，见下节。
+
+## 协作入口：Cursor Mode `harness` + 斜杠命令（P2）
+
+进入 `harness` 模式后，Cursor 里选中的模型只做 **brain（思考AI/调度者）**：它按规则派工给背后的 worker，而不是自己动手写交付物。
+
+- **模式定义（可移植，agent 无关）**：`modes/harness/MODE.md` + `modes/harness/PORTING.md`
+- **Cursor 适配层（薄壳，只做组装）**：模式壳源文件在 `modes/harness/shells/cursor/SKILL.md`，部署到用户级 `~/.cursor/skills/harness/SKILL.md`（**跨工作区生效**）；命令壳在各工作区 `.cursor/commands/harness_*.md`（Cursor 只索引工作区内的命令目录，新工作区一行复制即可）
+- **斜杠命令**：`/harness_auto`（`/hs_auto`，自动选协作档，优先单AI）、`/harness_api1`（`/hs_1`）、`/harness_api2`（`/hs_2`）、`/harness_review`（`/hs_rev`，一个做一个验）、`/harness_isolate`（`/hs_iso`，两个AI隔离沙箱各做一版）、`/harness_solo`（`/hs_solo`）、`/harness_self`（`/hs_self`，brain 自己做）、`/harness_plan`（`/hs_plan`）、`/harness_all`（`/hs_all`，批量）、`/harness_status`（`/hs_st`）、`/harness_exit`（`/hs_exit`，退出模式）
+- **底线不变**：worker 仍然只经 `scripts/run_worker.py` 派工，`验收：` 门禁、`评审：`、`隔离：` 三个既有字段就是协作档的开关，不新增协议。
+
 ## 执行 AI 增强交接（任务字段一览）
 
 TASKS.md 的任务块里可用以下可选字段，api / cli 两个适配器都会生效（mock 会打印预览）：
@@ -89,11 +121,21 @@ TASKS.md 的任务块里可用以下可选字段，api / cli 两个适配器都�
 | `工具：` | 挂载 MCP 工具（见下节）：`on` 或服务器名（多个用 `、` 分隔） | `工具：on` |
 | `执行器：` | 指定这条任务用哪条 API | `执行器：doubao-turbo` |
 | `评审：` | 双模型自评审：验收通过后交给该 API 复审（首行 `PASS` 或 `FAIL: 原因`）；FAIL 的原因回灌执行AI 重跑。不写则不启用评审 | `评审：doubao-turbo` |
+| `隔离：` | `on` 时在独立分支 `harness/<任务>_<时间戳>` + worktree（`Harness AI/worktrees/<项目>/`，已 gitignore）里落盘与验收；通过后**自动合并**回原分支并清理现场（merge commit 写入审计）；未通过保留分支待查 | `隔离：on` |
 
 另有四个**自动注入**（无需任务字段）：
 - 项目根目录的 `AGENTS.md`（若存在，全文节选注入）；
 - 全局教训库 `Harness AI/LESSONS.md` 与项目教训库 `<项目>/docs/harness/LESSONS.md`（HTML 注释不注入，正文前 1200 字）；
 - **验收失败回灌**：第 1 次验收不过时，验收命令的退出码与输出尾部会自动附给第 2 次尝试（api/cli 均支持）。
+
+## 思考AI 双轨：API 起草 TASKS 草稿（P1-4）
+
+思考AI 的来源有两条：Cursor 对话（主轨）+ API 直调（辅轨）。`scripts/draft_tasks.py` 让 API 模型按 Harness 任务块格式**起草**任务清单：
+
+- `python scripts/draft_tasks.py --req 需求.md --project <项目>` 或 `--text "需求描述"`：调用起草 API（默认 `doubao-turbo`，可 `--api` 换），读取项目 SPEC 作上下文，产出 `<项目>/docs/harness/TASKS.draft.md`；
+- **只出草稿，不动 TASKS.md**：草稿带 HTML 注释头标注来源与时间，确认后由思考AI/人工手工并入；
+- 生成后自动格式自检（任务行可解析 / 必须含 `验收：` / 有无产物声明），不自检过不了；
+- `--check <草稿文件>`：只校验已有草稿，不调 API、零成本。
 
 ## MCP 工具（Model Context Protocol）
 
@@ -111,8 +153,14 @@ TASKS.md 的任务块里可用以下可选字段，api / cli 两个适配器都�
 - 阶段一·API 真实联调（2026-12-16 打通，2026-12-17 全链路验收）：真实验证了「火山方舟按量付费 API + PowerShell 直连」通路（`https://ark.cn-beijing.volces.com/api/v3/chat/completions`，OpenAI 兼容）。主力模型 `doubao-seed-2-1-lite-260915`（备选 `doubao-seed-2-2-turbo-261215`），请求体加 `"thinking": {"type": "disabled"}` 为默认省钱配方（同任务 token 2,426 → 107）。已完成「思考AI（brain）只写指令 → 脚本传输 → 豆包（worker）独立产出并落盘」实证；`lab/stage2-api/` 已配 Key 实测通过（T01 验收 `HARNESS-API-VERIFY-OK`，审计记录见 `runs/stage2-api/`）。**结论：豆包的官方 API 是权限、成本、可控性三方面都满足的“执行AI（worker）”，且不依赖 Cursor 权限与 Vibe 进程。** `HttpApiAdapter` 已补全（写回包到任务声明的「交付物」）。
 - P1 启动（2026-12-17）：**双模型自评审**落地——任务字段 `评审：<API名>`（不设全局默认，任务里写才启用），验收通过后再交独立评审AI 复审（首行 `PASS` / `FAIL: 原因`），FAIL 原因回灌执行AI 重跑；`--plan` 打印派工计划（单模型/双模型/指定模型、执行者、兜底链、评审者、隔离、验收）；`.env` 默认通道切到 `api`。实测 `lab/stage3-review` T01：lite 生成（635 tokens）→ 验收 → turbo 评审 PASS（901 tokens，thinking=enabled），审计 `runs/stage3-review/T01_20261217_111039.json`。发现并修复：turbo 模型不支持 `thinking:"auto"`（HTTP 400），`apis.json` 改 `enabled`。
 - P1 决策（2026-12-17）：**思考默认全开**（`thinking: enabled`）——`apis.json` 两条目、调度器/管理台缺省值、`.env.example` 均已改为 `enabled`；仅在需要省钱的临时任务里显式改 `disabled`。
+- P1-2/P1-4/P1-7（2026-12-17）：**worktree 隔离**（`隔离：on`，独立分支 + worktree，通过后自动合并）、**API 起草 TASKS 草稿**（`scripts/draft_tasks.py`，默认 doubao-turbo，只出草稿不改 TASKS.md）、git 安装（2.56.1）。
+- **P1 收官（2026-12-17）**，新路线：**P2 手动调用指令** → **P2.A 技能库补全**（anthropics skills 补依赖/验证 Cursor 读取/自建业务技能）→ **P3 真实 MCP + 豆包 function calling、技能/教训库实战、diff 审阅视图、并行执行AI、多项目演练** → **P4 编排审计**（PROGRESS/runs 补模式/执行者/评审者/隔离/次数/耗时）→ **P5 管理台升级·中控塔**（任务列 + worktree + 日志 + diff 审批 + 成本统计；参考 Vibe Kanban / Langfuse / Kiro）。预算帽已剔除。
+- P2（2026-12-17）：**手动调用指令 → 改为 Cursor Mode `harness` + 斜杠命令**。保留两项决策：项目注册表 `config/projects.json`（别名→路径）、单条/批量双粒度；曾实现的命令行入口 `harness.cmd` + `scripts/harness.py` 已按用户要求回滚删除。模式定义放 `modes/harness/`（agent 无关）；Cursor 侧薄壳：模式壳源在 `modes/harness/shells/cursor/SKILL.md`，部署到用户级 `~/.cursor/skills/harness/SKILL.md`（跨工作区）；命令壳在各工作区 `.cursor/commands/harness_*.md`。
+- P1-2 worktree 隔离（2026-12-17，Git 由用户安装 2.56.1）：任务字段 `隔离：on` 时自动建分支 `harness/<任务>_<时间戳>` + worktree（`Harness AI/worktrees/<项目>/`，已 gitignore），落盘/验收全在隔离区，通过后**自动合并**回原分支（merge commit 入审计）并清理现场；未通过保留分支待查；无 git 时报错提示。实测 `lab/stage3-review` T02：lite 生成 935 tokens → 隔离区验收 → 自动合并 `465f85b`，审计 `runs/stage3-review/T02_20261217_183248.json`。
 - 阶段二：接入外部低成本执行器（豆包/方舟 API）——补全 `HttpApiAdapter`，用真实任务替换 Mock 干跑。
 - 阶段三：多项目接入演练（在第二、第三个项目上复制模板与入口规则，确认跨项目复用无摩擦）。
 - 阶段四：可选，把 `scripts/run_worker.py` 封装为 `.cursor/mcp.json` 工具，让思考AI 在对话里直接派活。
 
-> 注：本机未检测到 `git`，阶段一先以文件快照（`Harness AI/snapshots/`）作为回滚兜底；安装 Git 后可无缝切换为 `git diff` / `git reset`。
+- P2 版本落地清单（2026-12-18）：把「手动调用指令」真正落地为 Mode + 斜杠命令，并连带 P2.A 技能库收尾（`scripts/sync_skills.ps1` 镜像 `~/.agents/skills` → `~/.cursor/skills`）、worktree 隔离代码合并进调度器；逐条需求与证据见 `MD/01-需求与决策/P2版本需求与落地清单_20261218.md`。
+
+> 注：Git 2.56.1 已由用户安装（2026-12-17），worktree 隔离与自动合并可用；`Harness AI/snapshots/` 快照仍作为二次回滚兜底保留。

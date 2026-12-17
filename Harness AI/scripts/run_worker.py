@@ -171,7 +171,10 @@ def print_plan(paths: Paths, task_id: Optional[str], adapter_name: str, cli_api:
             chain_desc = "（cli/mock 通道无 API 兜底链）"
         reviewer = review_api_of(block) or "无（不启用评审）"
         iso_raw = (parse_task_field(block, "隔离") or "").strip().lower()
-        isolation = "开（worktree 分支隔离，需已安装 git）" if iso_raw in ("on", "开", "true", "1") else "关（快照兜底）"
+        if iso_raw in ("on", "开", "true", "1"):
+            isolation = "开（worktree 分支隔离，通过后自动合并）" if shutil.which("git") else "开（本机无 git，将报错）"
+        else:
+            isolation = "关（快照兜底）"
         verify_cmd = parse_task_field(block, "验收") or "（缺失！将按失败处理）"
         print(f"- {tid} | 模式：{mode_cn}")
         print(f"    执行者：{executor_desc}    兜底链：{chain_desc}")
@@ -1040,6 +1043,118 @@ def run_review(review_api: str, task_id: str, task_block: str, spec_text: str, p
     return False, "；".join(errors) if errors else "评审兜底链为空", None, None
 
 
+ISOLATE_VALUES = {"on", "开", "true", "1"}
+
+
+def wants_isolation(task_block: str) -> bool:
+    return (parse_task_field(task_block, "隔离") or "").strip().lower() in ISOLATE_VALUES
+
+
+def _git(args: list, cwd: Path) -> Tuple[int, str]:
+    try:
+        r = subprocess.run(
+            ["git", *args], cwd=str(cwd),
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+    except FileNotFoundError:
+        raise HarnessError("未找到 git 命令：任务声明了「隔离：on」但本机没有 Git，请安装后重试。")
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+
+
+class Isolation:
+    """P1-2 worktree 隔离现场：独立分支 + 独立工作目录，通过后自动合并（用户 2026-12-17 拍板）。"""
+
+    def __init__(self, repo_root: Path, branch: str, worktree: Path, project_rel: Path, paths: Paths, orig_branch: str):
+        self.repo_root = repo_root
+        self.branch = branch
+        self.worktree = worktree
+        self.project_rel = project_rel  # 项目根相对仓库根的路径
+        self.paths = paths              # 隔离区内的项目 Paths（执行器落盘与验收都在这里跑）
+        self.orig_branch = orig_branch
+
+
+def prepare_isolation(paths: Paths, task_id: str) -> Isolation:
+    """建 harness/<任务>_<时间戳> 分支与 worktree（Harness AI/worktrees/<项目>/<任务>_<时间戳>）。"""
+    rc, out = _git(["rev-parse", "--show-toplevel"], paths.root)
+    if rc != 0:
+        raise HarnessError(f"「隔离：on」要求项目位于 git 仓库内，但 {paths.root} 不在仓库中：{out[:200]}")
+    repo_root = Path(out.splitlines()[-1].strip()).resolve()
+    rc, branch_out = _git(["rev-parse", "--abbrev-ref", "HEAD"], repo_root)
+    if rc != 0:
+        raise HarnessError(f"读取当前分支失败：{branch_out[:200]}")
+    orig_branch = branch_out.splitlines()[-1].strip()
+    try:
+        rel = paths.root.resolve().relative_to(repo_root)
+    except ValueError:
+        rel = Path(".")
+    s = stamp()
+    branch = f"harness/{task_id}_{s}"
+    wt_root = HARNESS_ROOT / "worktrees" / paths.root.name / f"{task_id}_{s}"
+    wt_root.parent.mkdir(parents=True, exist_ok=True)
+    rc, out = _git(["worktree", "add", "-b", branch, str(wt_root), "HEAD"], repo_root)
+    if rc != 0:
+        raise HarnessError(f"git worktree 创建失败：{out[:400]}")
+    iso_paths = Paths(wt_root / rel)
+    print(f"[isolate] 隔离区已就绪：分支 {branch} | worktree {wt_root}（落盘与验收均在隔离区执行）")
+    return Isolation(repo_root, branch, wt_root, rel, iso_paths, orig_branch)
+
+
+def finalize_isolation(iso: Isolation, task_block: str, task_id: str, verified_ok: bool) -> dict:
+    """任务结束后处理隔离区：通过 → 提交声明的交付文件并自动合并回原分支，再清理；未通过 → 保留现场待查。"""
+    info = {"branch": iso.branch, "worktree": str(iso.worktree), "original_branch": iso.orig_branch, "merged": False}
+    if not verified_ok:
+        info["note"] = "任务未通过，保留隔离区与分支待排查（清理：git worktree remove --force <worktree> && git branch -D <branch>）"
+        print(f"[isolate] 任务未通过：保留现场（分支 {iso.branch} 不合并）")
+        return info
+
+    declared = []
+    d = parse_task_field(task_block, "交付物")
+    if d:
+        declared.append(d)
+    for tok in re.split(r"[、;,；\s]+", parse_task_field(task_block, "目标文件") or ""):
+        tok = tok.strip()
+        if tok and tok not in {"无", "N/A", "n/a"} and tok not in declared:
+            declared.append(tok)
+    existing = [f for f in declared if (iso.paths.root / f).exists()]
+    if existing:
+        wt_files = [(iso.project_rel / f).as_posix() for f in existing]
+        rc, out = _git(["add", "--", *wt_files], iso.worktree)
+        if rc != 0:
+            info["note"] = f"git add 失败：{out[:200]}；保留隔离区"
+            print(f"[isolate] git add 失败：{out[:300]}")
+            return info
+
+    rc, status_out = _git(["status", "--porcelain"], iso.worktree)
+    info["worktree_status"] = status_out[:500]
+    if status_out.strip():
+        title = next((ln.strip() for ln in task_block.splitlines() if ln.strip()), task_id)
+        title = re.sub(r"^-\s*\[[ x]\]\s*", "", title)[:80]
+        msg = f"harness {task_id}: {title}"
+        rc, out = _git(["commit", "-m", msg, "--quiet"], iso.worktree)
+        if rc != 0:
+            info["note"] = f"隔离区提交失败：{out[:200]}；保留现场"
+            print(f"[isolate] 提交失败：{out[:300]}")
+            return info
+        print(f"[isolate] 已在隔离区提交：{msg}")
+    else:
+        print("[isolate] 隔离区无文件变化，跳过提交")
+
+    rc, out = _git(["merge", "--no-ff", "-m", f"Merge {iso.branch}（{task_id} 通过验收后自动合并）", iso.branch], iso.repo_root)
+    if rc != 0:
+        info["note"] = f"自动合并失败（主工作区可能有未提交改动或冲突）：{out[:200]}；分支已保留待人工处理"
+        print(f"[isolate] 自动合并失败：{out[:300]}")
+        return info
+    info["merged"] = True
+    rc, head_out = _git(["rev-parse", "HEAD"], iso.repo_root)
+    info["merge_commit"] = head_out.splitlines()[-1].strip() if rc == 0 else None
+    rc, out = _git(["worktree", "remove", str(iso.worktree)], iso.repo_root)
+    if rc != 0:
+        _git(["worktree", "remove", "--force", str(iso.worktree)], iso.repo_root)
+    _git(["branch", "-d", iso.branch], iso.repo_root)
+    print(f"[isolate] 已自动合并 {iso.branch} → {iso.orig_branch}（{str(info.get('merge_commit'))[:8]}）并清理隔离区")
+    return info
+
+
 def run_verify(command: str, cwd: Path) -> Tuple[int, str]:
     print(f"[verify] 执行：{command}")
     result = subprocess.run(command, shell=True, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -1140,6 +1255,9 @@ def main() -> int:
 
     snapshot_files(paths, task_id, files_str)
 
+    iso = prepare_isolation(paths, task_id) if wants_isolation(task_block) else None
+    run_paths = iso.paths if iso is not None else paths
+
     adapter_name = (args.adapter or os.environ.get("WORKER_BACKEND") or "mock").strip()
     if adapter_name not in ADAPTERS:
         print(f"[错误] 未知适配器：{adapter_name}（可选 mock/api/cli）")
@@ -1153,7 +1271,7 @@ def main() -> int:
     for attempt in range(1, MAX_RETRY + 1):
         print(f"[run] 适配器：{adapter.name} | 模式：{mode} | 第 {attempt}/{MAX_RETRY} 次尝试")
         try:
-            adapter_ok, summary = adapter.run(task_id, task_block, spec_text, paths, feedback)
+            adapter_ok, summary = adapter.run(task_id, task_block, spec_text, run_paths, feedback)
         except HarnessError as exc:
             print(f"[错误] {exc}")
             return 1
@@ -1170,7 +1288,7 @@ def main() -> int:
             print("[verify] 任务未声明验收命令，按失败处理（门禁要求每条任务必须有验收）")
             continue
 
-        rc, out = run_verify(verify_cmd, paths.root)
+        rc, out = run_verify(verify_cmd, run_paths.root)
         last_output += "\n[校验输出]\n" + out
         if rc != 0:
             deadline_fb = out.strip()
@@ -1182,7 +1300,7 @@ def main() -> int:
 
         if review_target:
             print(f"[review] 验收通过，交给评审AI「{review_target}」复审（执行者与评审者相互独立）")
-            r_ok, r_verdict, r_usage, r_api = run_review(review_target, task_id, task_block, spec_text, paths, out)
+            r_ok, r_verdict, r_usage, r_api = run_review(review_target, task_id, task_block, spec_text, run_paths, out)
             review_info = {"api": r_api or review_target, "verdict": r_verdict, "usage": r_usage}
             last_output += f"\n[评审 {review_info['api']}] {r_verdict}"
             print(f"[review] 评审裁决（{review_info['api']}）：{r_verdict}")
@@ -1196,12 +1314,21 @@ def main() -> int:
         ok = True
         break
 
+    iso_info = None
+    fail_note = ""
+    if iso is not None:
+        iso_info = finalize_isolation(iso, task_block, task_id, ok)
+        if ok and not iso_info.get("merged"):
+            ok = False
+            fail_note = f"隔离区验收通过但自动合并失败（{iso_info.get('note', '原因见日志')}），分支 {iso_info['branch']} 已保留"
+            print("[isolate] 未能合并回主分支，任务按未完成处理（不勾选 [x]）")
+
     if ok:
         tick_task(paths, task_id)
         append_progress(paths, task_id, True, files_str or "", last_output, "调度器自动勾选 [x]")
         status = "pass"
     else:
-        append_progress(paths, task_id, False, files_str or "", last_output, f"连续 {MAX_RETRY} 次未通过（验收/评审），等待思考AI 处理")
+        append_progress(paths, task_id, False, files_str or "", last_output, fail_note or f"连续 {MAX_RETRY} 次未通过（验收/评审），等待思考AI 处理")
         status = "fail"
 
     runs_dir = HARNESS_ROOT / "runs" / paths.root.name
@@ -1217,6 +1344,7 @@ def main() -> int:
                 "executor": getattr(adapter, "last_api", None) or adapter.name,
                 "reviewer": (review_info or {}).get("api"),
                 "review": review_info,
+                "isolation": iso_info,
                 "project": str(paths.root),
                 "status": status,
                 "usage": getattr(adapter, "last_usage", None),

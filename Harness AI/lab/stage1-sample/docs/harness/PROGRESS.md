@@ -53,3 +53,10 @@ HARNESS-VERIFY-OK
 [校验输出]
 - 备注：连续 2 次校验失败，等待思考AI 处理
 
+### 2026-12-17 22:38:44 — T02
+- 状态：失败
+- 改动文件：bad.txt
+- 校验输出：api=doubao-turbo model=doubao-seed-2-2-turbo-261215（来自回包） delivery=bad.txt usage={"completion_tokens": 350, "prompt_tokens": 483, "total_tokens": 833, "prompt_tokens_details": {"cached_tokens": 0}, "completion_tokens_details": {"reasoning_tokens": 347}}
+回执（前 200 字）：FAIL-MARK
+[校验输出]
+- 备注：连续 2 次未通过（验收/评审），等待思考AI 处理
