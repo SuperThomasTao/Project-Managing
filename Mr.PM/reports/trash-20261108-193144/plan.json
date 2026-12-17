@@ -1,0 +1,72 @@
+{
+  "project": "D:\\My File\\Cursor Project\\fix work laptop",
+  "exists": false,
+  "folder": {
+    "files": 0,
+    "bytes": 0
+  },
+  "workspaces": [
+    {
+      "hash": "022ae62389f18dc4498e82a5b6c756f9",
+      "recorded_path": "d:\\My File\\Cursor Project\\fix work laptop",
+      "dir": "C:\\Users\\woshi\\AppData\\Roaming\\Cursor\\User\\workspaceStorage\\022ae62389f18dc4498e82a5b6c756f9",
+      "files": 4,
+      "bytes": 638493
+    }
+  ],
+  "conversations": [],
+  "db": {
+    "cursorDiskKV": [],
+    "ItemTable": [],
+    "search": []
+  },
+  "db_counts": {
+    "cursorDiskKV": 0,
+    "ItemTable": 0,
+    "search": 0
+  },
+  "disk": [
+    {
+      "kind": "dir",
+      "path": "C:\\Users\\woshi\\AppData\\Roaming\\Cursor\\User\\workspaceStorage\\022ae62389f18dc4498e82a5b6c756f9",
+      "files": 4,
+      "bytes": 638493,
+      "why": "workspaceStorage（工作区 022ae62389f1…）"
+    },
+    {
+      "kind": "file",
+      "path": "C:\\Users\\woshi\\AppData\\Roaming\\Cursor\\logs\\20261108T160323\\window1\\output_20261108T160401\\cursor.hooks.workspaceId-022ae62389f18dc4498e82a5b6c756f9.log",
+      "files": 1,
+      "bytes": 2022,
+      "why": "Cursor 日志（无关紧要，删了也自动轮转）"
+    },
+    {
+      "kind": "file",
+      "path": "C:\\Users\\woshi\\AppData\\Roaming\\Cursor\\logs\\20261108T160323\\window1\\output_20261108T160401\\cursorAuthDebug.workspaceId-022ae62389f18dc4498e82a5b6c756f9.log",
+      "files": 1,
+      "bytes": 0,
+      "why": "Cursor 日志（无关紧要，删了也自动轮转）"
+    },
+    {
+      "kind": "file",
+      "path": "C:\\Users\\woshi\\AppData\\Roaming\\Cursor\\logs\\20261108T160323\\window1\\output_20261108T160401\\tasks.workspaceId-022ae62389f18dc4498e82a5b6c756f9.log",
+      "files": 1,
+      "bytes": 0,
+      "why": "Cursor 日志（无关紧要，删了也自动轮转）"
+    }
+  ],
+  "shared": [
+    {
+      "where": "ItemTable: workspaceMetadata.entries",
+      "matched": [
+        "022ae62389f18dc4498e82a5b6c756f9"
+      ],
+      "note": "这条键里混着多个项目的记录，删它会影响别的项目"
+    }
+  ],
+  "references": [],
+  "warnings": [
+    "没找到 C:\\Users\\woshi\\.cursor\\projects\\D-My-File-Cursor-Project-fix-work-laptop（Cursor 版本可能不同，或已被清理）"
+  ],
+  "fingerprint": "eeba9dc872b897bd32f539019673175fd5041ea9610c7425c7c599584bb0955e"
+}

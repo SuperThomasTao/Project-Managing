@@ -1,0 +1,63 @@
+{
+  "root": "D:\\My File\\Cursor Project\\VALIDATION",
+  "old_root": "D:\\My File\\Cursor Project\\wsA",
+  "old_roots": [
+    "D:\\My File\\Cursor Project\\wsA"
+  ],
+  "new_root": "D:\\My File\\Cursor Project\\VALIDATION",
+  "files_scanned": 1,
+  "files_skipped": 0,
+  "bytes_scanned": 116,
+  "elapsed_s": 0.0,
+  "venv_pruned": true,
+  "variants": [
+    {
+      "root": "D:\\My File\\Cursor Project\\wsA",
+      "name": "native",
+      "literal": "D:\\My File\\Cursor Project\\wsA"
+    },
+    {
+      "root": "D:\\My File\\Cursor Project\\wsA",
+      "name": "forward",
+      "literal": "D:/My File/Cursor Project/wsA"
+    },
+    {
+      "root": "D:\\My File\\Cursor Project\\wsA",
+      "name": "escaped",
+      "literal": "D:\\\\My File\\\\Cursor Project\\\\wsA"
+    },
+    {
+      "root": "D:\\My File\\Cursor Project\\wsA",
+      "name": "url-encoded",
+      "literal": "D:/My%20File/Cursor%20Project/wsA"
+    }
+  ],
+  "findings": [],
+  "docs_folded": [],
+  "doc_mode": "fold",
+  "only": "all",
+  "summary": {
+    "total": 0,
+    "shown": 0,
+    "folded_docs": 0,
+    "files_with_hits": 0,
+    "by_category": {},
+    "by_severity": {},
+    "by_scope": {},
+    "by_breaks": {},
+    "by_owner": {},
+    "auto_fixable": 0,
+    "manual": 0,
+    "path_fix_items": 0,
+    "env_config_items": 0
+  },
+  "excluded_dirs": [
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".cache"
+  ]
+}

@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>通讯录速查</title>
+<style>
+  :root {
+    --bg: #0e1014;
+    --panel: #161a21;
+    --panel-2: #1b2029;
+    --line: #262c38;
+    --fg: #e7eaf1;
+    --dim: #858da0;
+    --dim-2: #626a7c;
+    --accent: #5b8dff;
+    --accent-soft: rgba(91, 141, 255, .14);
+    --ok: #37c9a1;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(1100px 600px at 50% -220px, #1a2130 0%, var(--bg) 60%) fixed;
+    color: var(--fg);
+    font: 14px/1.45 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 34px 20px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 100%;
+  }
+
+  /* ── 搜索框 ── */
+  .searchwrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 0 14px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .searchwrap:focus-within {
+    border-color: rgba(91, 141, 255, .55);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .searchwrap svg { flex: 0 0 auto; color: var(--dim-2); }
+  #q {
+    flex: 1;
+    background: transparent;
+    border: 0;
+    outline: 0;
+    color: var(--fg);
+    font-size: 17px;
+    padding: 15px 10px;
+    min-width: 0;
+  }
+  #q::placeholder { color: var(--dim-2); }
+  .count {
+    flex: 0 0 auto;
+    color: var(--dim-2);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    padding-left: 8px;
+    white-space: nowrap;
+  }
+  .meta {
+    color: var(--dim-2);
+    font-size: 11.5px;
+    padding: 0 4px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  /* ── 列表 ── */
+  .list {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden auto;
+    max-height: calc(100vh - 300px);
+    min-height: 120px;
+  }
+  .grouplabel {
+    color: var(--dim-2);
+    font-size: 11px;
+    letter-spacing: .08em;
+    padding: 11px 16px 7px;
+    text-transform: uppercase;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(120px, 190px) 1fr auto;
+    gap: 14px;
+    align-items: center;
+    padding: 9px 16px;
+    border-bottom: 1px solid rgba(38, 44, 56, .55);
+    cursor: pointer;
+    scroll-margin: 8px;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row.sel { background: var(--accent-soft); }
+  .row.sel .enter { opacity: 1; }
+  .row:hover { background: rgba(255, 255, 255, .035); }
+  .row.sel:hover { background: var(--accent-soft); }
+  .name { font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .py { color: var(--dim-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .mail { color: #b8c0d2; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .sub { color: var(--dim); font-size: 11.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .org {
+    display: inline-block;
+    background: rgba(255, 255, 255, .06);
+    border-radius: 4px;
+    padding: 0 5px;
+    color: #a9b2c6;
+    font-size: 10.5px;
+    margin-right: 6px;
+  }
+  .enter { opacity: 0; color: var(--accent); font-size: 12px; transition: opacity .1s; }
+  mark { background: rgba(91, 141, 255, .28); color: #fff; border-radius: 3px; padding: 0 1px; }
+  .empty { padding: 40px 16px; text-align: center; color: var(--dim-2); font-size: 13px; line-height: 1.8; }
+  .more { padding: 10px 16px; color: var(--dim-2); font-size: 11.5px; border-top: 1px solid rgba(38,44,56,.55); }
+
+  /* ── 待发清单 ── */
+  .tray { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; min-height: 26px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 6px 3px 11px;
+    font-size: 12px;
+    color: #cdd4e2;
+  }
+  .chip b { font-weight: 600; color: var(--fg); }
+  .chip button {
+    border: 0; background: transparent; color: var(--dim-2); cursor: pointer;
+    font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 50%;
+  }
+  .chip button:hover { color: #ff7b7b; background: rgba(255, 123, 123, .1); }
+  .tray .hint { color: var(--dim-2); font-size: 11.5px; }
+
+  .keys {
+    color: var(--dim-2);
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .keys kbd {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 5px;
+    font: inherit;
+    font-size: 10.5px;
+    color: #aab2c4;
+  }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translate(-50%, 14px);
+    background: #232b39;
+    border: 1px solid #33405a;
+    color: #e8edf7;
+    padding: 9px 16px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .18s, transform .18s;
+    max-width: 86vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-shadow: 0 8px 26px rgba(0,0,0,.45);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.ok { border-color: rgba(55, 201, 161, .5); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div>
+    <div class="searchwrap">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.6-3.6"></path>
+      </svg>
+      <input id="q" placeholder="姓名 / 拼音 / 首字母 / 邮箱 / 部门…" autocomplete="off" autocorrect="off" spellcheck="false">
+      <span class="count" id="count"></span>
+    </div>
+    <div class="meta" style="margin-top:8px">
+      <span>共 438 位联系人 · 生成于 2026-12-09</span>
+      <span id="usagehint"></span>
+    </div>
+  </div>
+
+  <div class="list" id="list"></div>
+
+  <div class="tray" id="tray"></div>
+
+  <div class="keys">
+    <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+    <span><kbd>Enter</kbd> 复制邮箱</span>
+    <span><kbd>Shift</kbd>+<kbd>Enter</kbd> 复制「姓名 &lt;邮箱&gt;」</span>
+    <span><kbd>Tab</kbd> 加入待发</span>
+    <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 复制待发全部</span>
+    <span><kbd>Esc</kbd> 清空</span>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DATA = [{"n":"(Byungseok.Kang)/AMS/KR","e":"byungseok.kang@amslighting.co.kr","d":"ams销售","o":"amslighting.co.kr","p":"byungseokkangamskr","i":"bkak","a":"","j":"","x":"","s":"邮件归档"},{"n":"(Hyeongjin.Oh)/AMS/KR","e":"hyeongjin.oh@amslighting.co.kr","d":"","o":"amslighting.co.kr","p":"hyeongjinohamskr","i":"hoak","a":"","j":"","x":"","s":"邮件归档"},{"n":"(Jeonghyeop.Seo)/AMS/KR","e":"jeonghyeop.seo@amslighting.co.kr","d":"","o":"amslighting.co.kr","p":"jeonghyeopseoamskr","i":"jsak","a":"","j":"","x":"","s":"邮件归档"},{"n":"(Wonjae.Kim)/AMS/KR","e":"wonjae.kim@amslighting.co.kr","d":"AMS结构","o":"amslighting.co.kr","p":"wonjaekimamskr","i":"wkak","a":"","j":"","x":"","s":"邮件归档"},{"n":"(Wonjae.Shin)/AMS/KR","e":"wonjae.shin@amslighting.co.kr","d":"","o":"amslighting.co.kr","p":"wonjaeshinamskr","i":"wsak","a":"","j":"","x":"","s":"邮件归档"},{"n":"安帆","e":"an_fan@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"anfan","i":"af","a":"","j":"","x":"","s":"常熟"},{"n":"鲍勇","e":"bao_yong@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"baoyong","i":"by","a":"","j":"","x":"","s":"常熟"},{"n":"蔡锋杰","e":"caifengjie@js-yishan.cn","d":"","o":"js-yishan.cn","p":"caifengjie","i":"cfj","a":"","j":"","x":"","s":"邮件归档"},{"n":"曹广祎","e":"cao_guangyi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"caoguangyi","i":"cgy","a":"","j":"","x":"","s":"常熟"},{"n":"曹晋昇","e":"cao_jinsheng@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"caojinsheng","i":"cjs","a":"","j":"","x":"","s":"CAE"},{"n":"曹霞","e":"cao_xia@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"caoxia","i":"cx","a":"","j":"","x":"","s":"常熟"},{"n":"曹志远","e":"cao_zhiyuan@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"caozhiyuan","i":"czy","a":"","j":"","x":"","s":"CAE"},{"n":"曾川","e":"zeng_chuan@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"cengchuan","i":"cc","a":"zengchuan","j":"zc","x":"","s":"CAE"},{"n":"常熟龙创行政人事部","e":"hr-cs@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"changshulongchuangxingzhengrenshibu","i":"cslcxzrsb","a":"","j":"","x":"","s":"常熟"},{"n":"车玉帅","e":"che_yushuai@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"cheyushuai","i":"cys","a":"","j":"","x":"","s":"CAE"},{"n":"陈波滔","e":"chen_botao@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chenbotao","i":"cbt","a":"","j":"","x":"","s":"CAE"},{"n":"陈春华","e":"chunhua.chen3@geely.com","d":"吉利电子软件负责人","o":"吉利","p":"chenchunhua","i":"cch","a":"","j":"","x":"","s":"邮件归档"},{"n":"陈春耘","e":"chen_chunyun@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chenchunyun","i":"ccy","a":"","j":"","x":"","s":"CAE"},{"n":"陈飞","e":"chen_fei@launchdesign.com.cn","d":"","o":"龙创","p":"chenfei","i":"cf","a":"","j":"","x":"","s":"邮件归档"},{"n":"陈海怡","e":"chen_haiyi@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chenhaiyi","i":"chy","a":"","j":"","x":"","s":"CAE"},{"n":"陈泓霖","e":"chen_honglin@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chenhonglin","i":"chl","a":"","j":"","x":"","s":"CAE"},{"n":"陈嘉乐","e":"chen_jiale@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"chenjiale","i":"cjl","a":"","j":"","x":"","s":"常熟"},{"n":"陈剑飞(GabrielC)","e":"jianfei.chen4@geely.com","d":"","o":"吉利","p":"chenjianfeigabrielc","i":"cjfg","a":"","j":"","x":"","s":"邮件归档"},{"n":"陈凯(越重凯)","e":"kai.chen50@geely.com","d":"","o":"吉利","p":"chenkaiyuezhongkai","i":"ckyzk","a":"","j":"","x":"","s":"邮件归档"},{"n":"陈倩瑜","e":"chen_qianyu@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"chenqianyu","i":"cqy","a":"","j":"","x":"","s":"常熟"},{"n":"陈希格","e":"chen_xige@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chenxige","i":"cxg","a":"","j":"","x":"","s":"CAE"},{"n":"陈浠","e":"chen_xi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"chenxi","i":"cx","a":"","j":"","x":"","s":"常熟"},{"n":"陈旭林","e":"chen_xulin@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chenxulin","i":"cxl","a":"","j":"","x":"","s":"CAE"},{"n":"陈智","e":"chen_zhi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"chenzhi","i":"cz","a":"","j":"","x":"","s":"常熟"},{"n":"陈卓","e":"chen_zhuo@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chenzhuo","i":"cz","a":"","j":"","x":"","s":"CAE"},{"n":"仇兆发","e":"qiu_zhaofa@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"chouzhaofa","i":"czf","a":"qiuzhaofa","j":"qzf","x":"","s":"CAE"},{"n":"戴靖轩","e":"dai_jingxuan@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"daijingxuan","i":"djx","a":"","j":"","x":"","s":"CAE"},{"n":"戴梦宇","e":"dai_mengyu@launchdesign.com.cn","d":"","o":"龙创","p":"daimengyu","i":"dmy","a":"","j":"","x":"","s":"邮件归档"},{"n":"单文晴","e":"shan_wenqing@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"danwenqing","i":"dwq","a":"shanwenqing","j":"swq","x":"","s":"CAE"},{"n":"邓璟珩","e":"jingheng.deng@geely.com","d":"吉利电子EE架构工程师","o":"吉利","p":"dengjingheng","i":"djh","a":"","j":"","x":"","s":"邮件归档"},{"n":"丁鹏","e":"ding_peng@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"dingpeng","i":"dp","a":"","j":"","x":"","s":"CAE"},{"n":"丁平","e":"ding_ping@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"dingping","i":"dp","a":"","j":"","x":"","s":"常熟"},{"n":"丁友兵","e":"ding_youbing@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"dingyoubing","i":"dyb","a":"","j":"","x":"","s":"常熟"},{"n":"杜臻","e":"du_zhen@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"duzhen","i":"dz","a":"","j":"","x":"","s":"CAE"},{"n":"樊冠磊","e":"fan_guanlei@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"fanguanlei","i":"fgl","a":"","j":"","x":"","s":"常熟"},{"n":"方晓玲","e":"fang_xiaoling@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"fangxiaoling","i":"fxl","a":"","j":"","x":"","s":"CAE"},{"n":"冯仕浪","e":"feng_shilang@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"fengshilang","i":"fsl","a":"","j":"","x":"","s":"CAE"},{"n":"高龙伟","e":"gao_longwei@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"gaolongwei","i":"glw","a":"","j":"","x":"","s":"常熟"},{"n":"高全","e":"gao_quan_cae@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"gaoquan","i":"gq","a":"","j":"","x":"","s":"CAE"},{"n":"高帅","e":"gao_shuai@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"gaoshuai","i":"gs","a":"","j":"","x":"","s":"CAE"},{"n":"高新","e":"gao_xin@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"gaoxin","i":"gx","a":"","j":"","x":"","s":"常熟"},{"n":"高毅","e":"gao_yi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"gaoyi","i":"gy","a":"","j":"","x":"","s":"常熟"},{"n":"葛红杰","e":"ge_hongjie@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"gehongjie","i":"ghj","a":"","j":"","x":"","s":"常熟"},{"n":"耿纪鹏","e":"geng_jipeng@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"gengjipeng","i":"gjp","a":"","j":"","x":"","s":"CAE"},{"n":"桂江豪","e":"gui_jianghao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"guijianghao","i":"gjh","a":"","j":"","x":"","s":"邮件归档"},{"n":"郭承昊","e":"guo_chenghao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"guochenghao","i":"gch","a":"","j":"","x":"","s":"常熟"},{"n":"韩斌益","e":"han_binyi@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"hanbinyi","i":"hby","a":"","j":"","x":"","s":"CAE"},{"n":"郝世杰","e":"hao_shijie@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"haoshijie","i":"hsj","a":"","j":"","x":"","s":"常熟"},{"n":"何坚焯","e":"he_jianzhuo@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"hejianchao","i":"hjc","a":"","j":"","x":"","s":"邮件归档"},{"n":"何志强","e":"he_zhiqiang@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"hezhiqiang","i":"hzq","a":"","j":"","x":"","s":"CAE"},{"n":"侯昱青","e":"hou_yuqing@launchdesign.com.cn","d":"","o":"龙创","p":"houyuqing","i":"hyq","a":"","j":"","x":"","s":"邮件归档"},{"n":"胡明乐","e":"hu_mingle@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"humingle","i":"hml","a":"","j":"","x":"","s":"CAE"},{"n":"胡状朋","e":"hu_zhuangpeng@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"huzhuangpeng","i":"hzp","a":"","j":"","x":"","s":"常熟"},{"n":"华域檀国辉","e":"guohuit@wh.hascovision.com","d":"HASCO STRUCTURE","o":"HASCO","p":"huayutanguohui","i":"hytgh","a":"","j":"","x":"","s":"邮件归档"},{"n":"华域陶则巧","e":"zeqiaot@hascovision.com","d":"华域项目经理","o":"HASCO","p":"huayutaozeqiao","i":"hytzq","a":"","j":"","x":"","s":"邮件归档"},{"n":"华域王青勇","e":"qingyongw@wh.hascovision.com","d":"","o":"HASCO","p":"huayuwangqingyong","i":"hywqy","a":"","j":"","x":"","s":"邮件归档"},{"n":"华域王咸喆","e":"xianzhew@wh.hascovision.com","d":"","o":"HASCO","p":"huayuwangxianzhe","i":"hywxz","a":"","j":"","x":"","s":"邮件归档"},{"n":"华域杨曦","e":"xiy01@hascovision.com","d":"","o":"HASCO","p":"huayuyangxi","i":"hyyx","a":"","j":"","x":"","s":"邮件归档"},{"n":"华域朱温涵","e":"wenhanz01@hascovision.com","d":"EE ENG","o":"HASCO","p":"huayuzhuwenhan","i":"hyzwh","a":"","j":"","x":"","s":"邮件归档"},{"n":"黄华","e":"huang_hua@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"huanghua","i":"hh","a":"","j":"","x":"","s":"常熟"},{"n":"黄璟璐","e":"huang_jinglu@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"huangjinglu","i":"hjl","a":"","j":"","x":"","s":"常熟"},{"n":"黄启","e":"huang_qi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"huangqi","i":"hq","a":"","j":"","x":"","s":"常熟"},{"n":"黄思华","e":"huang_sihua@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"huangsihua","i":"hsh","a":"","j":"","x":"","s":"CAE"},{"n":"黄怡能","e":"huang_yineng@launchdesign.com.cn","d":"","o":"龙创","p":"huangyineng","i":"hyn","a":"","j":"","x":"","s":"邮件归档"},{"n":"黄子昂","e":"huang_ziang@launchdesign.com.cn","d":"","o":"龙创","p":"huangziang","i":"hza","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利蔡车旭","e":"chexu.cai@geely.com","d":"吉利RG4F1 线束","o":"吉利","p":"jilicaichexu","i":"jlccx","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利郭鹏信","e":"pengxin.guo@geely.com","d":"","o":"吉利","p":"jiliguopengxin","i":"jlgpx","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利林抒","e":"linshu2@geely.com","d":"吉利CAE","o":"吉利","p":"jililinshu","i":"jlls","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利倪华(吉心致远)","e":"hua.ni@geely.com","d":"吉利RG4F1 CVE","o":"吉利","p":"jilinihuajixinzhiyuan","i":"jlnhjxzy","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利吴礼平","e":"liping.wu5@geely.com","d":"","o":"吉利","p":"jiliwuliping","i":"jlwlp","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利吴特","e":"wute@geely.com","d":"吉利CAE","o":"吉利","p":"jiliwute","i":"jlwt","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利席梓羽","e":"ziyu.xi@geely.com","d":"吉利灯具","o":"吉利","p":"jilixiziyu","i":"jlxzy","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利姚奋勇","e":"fengyong.yao@geely.com","d":"","o":"吉利","p":"jiliyaofenyong","i":"jlyfy","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利张乐","e":"zhangle2@geely.com","d":"吉利接插件工程师","o":"吉利","p":"jilizhangle","i":"jlzl","a":"","j":"","x":"","s":"邮件归档"},{"n":"吉利张林芊","e":"linqian.zhang@geely.com","d":"","o":"吉利","p":"jilizhanglinqian","i":"jlzlq","a":"","j":"","x":"","s":"邮件归档"},{"n":"江凌","e":"jiang_ling@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"jiangling","i":"jl","a":"","j":"","x":"","s":"CAE"},{"n":"姜庆圭","e":"jiang_qinggui@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"jiangqinggui","i":"jqg","a":"","j":"","x":"","s":"常熟"},{"n":"揭华健","e":"jie_huajian@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"jiehuajian","i":"jhj","a":"","j":"","x":"","s":"常熟"},{"n":"金娇","e":"jin_jiao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"jinjiao","i":"jj","a":"","j":"","x":"","s":"常熟"},{"n":"金茹怡","e":"jin_ruyi@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"jinruyi","i":"jry","a":"","j":"","x":"","s":"CAE"},{"n":"雷向辉","e":"lei_xianghui@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"leixianghui","i":"lxh","a":"","j":"","x":"","s":"CAE"},{"n":"黎健","e":"li_jian1@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lijian","i":"lj","a":"","j":"","x":"","s":"常熟"},{"n":"李大量","e":"li_daliang@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"lidaliang","i":"ldl","a":"","j":"","x":"","s":"CAE"},{"n":"李广林","e":"li_guanglin@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liguanglin","i":"lgl","a":"","j":"","x":"","s":"CAE"},{"n":"李佳","e":"li_jia@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lijia","i":"lj","a":"","j":"","x":"","s":"邮件归档"},{"n":"李桔","e":"li_ju@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liju","i":"lj","a":"","j":"","x":"","s":"CAE"},{"n":"李景辉","e":"li_jinghui@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lijinghui","i":"ljh","a":"","j":"","x":"","s":"常熟"},{"n":"李亮","e":"li_liang@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liliang","i":"ll","a":"","j":"","x":"","s":"CAE"},{"n":"李留宇","e":"li_liuyu@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liliuyu","i":"lly","a":"","j":"","x":"","s":"CAE"},{"n":"李陆通","e":"li_lutong@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lilutong","i":"llt","a":"","j":"","x":"","s":"常熟"},{"n":"李明","e":"li_ming_oz@launchdesign.com.cn","d":"","o":"龙创","p":"liming","i":"lm","a":"","j":"","x":"","s":"邮件归档"},{"n":"李萍","e":"li_ping1@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"liping","i":"lp","a":"","j":"","x":"","s":"常熟"},{"n":"李强","e":"li_qiang@launchdesign.com.cn","d":"","o":"龙创","p":"liqiang","i":"lq","a":"","j":"","x":"","s":"邮件归档"},{"n":"李文豪","e":"li_wenhao@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liwenhao","i":"lwh","a":"","j":"","x":"","s":"CAE"},{"n":"李亚州","e":"li_yazhou@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"liyazhou","i":"lyz","a":"","j":"","x":"","s":"常熟"},{"n":"李宇祥","e":"li_yuxiang@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"liyuxiang","i":"lyx","a":"","j":"","x":"","s":"常熟"},{"n":"梁学禄","e":"liang_xuelu@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liangxuelu","i":"lxl","a":"","j":"","x":"","s":"CAE"},{"n":"刘超","e":"liu_chao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"liuchao","i":"lc","a":"","j":"","x":"","s":"常熟"},{"n":"刘海兵","e":"liu_haibing@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"liuhaibing","i":"lhb","a":"","j":"","x":"","s":"常熟"},{"n":"刘晗芝","e":"liu_hanzhi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"liuhanzhi","i":"lhz","a":"","j":"","x":"","s":"常熟"},{"n":"刘华清","e":"liu_huaqing@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liuhuaqing","i":"lhq","a":"","j":"","x":"","s":"CAE"},{"n":"刘慧强","e":"liu_huiqiang@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liuhuiqiang","i":"lhq","a":"","j":"","x":"","s":"CAE"},{"n":"刘佳鹏","e":"jiapeng.liu1@geely.com","d":"","o":"吉利","p":"liujiapeng","i":"ljp","a":"","j":"","x":"","s":"邮件归档"},{"n":"刘津","e":"jin.liu18@geely.com","d":"吉利RG4F1项目总监","o":"吉利","p":"liujin","i":"lj","a":"","j":"","x":"","s":"邮件归档"},{"n":"刘鹏震","e":"liu_pengzhen@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"liupengzhen","i":"lpz","a":"","j":"","x":"","s":"常熟"},{"n":"刘泽宏","e":"liu_zehong@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liuzehong","i":"lzh","a":"","j":"","x":"","s":"CAE"},{"n":"刘钊铭","e":"liu_zhaoming@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liuzhaoming","i":"lzm","a":"","j":"","x":"","s":"CAE"},{"n":"柳亚和","e":"liu_yahe@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"liuyahe","i":"lyh","a":"","j":"","x":"","s":"CAE"},{"n":"卢翠红","e":"lu_cuihong@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lucuihong","i":"lch","a":"","j":"","x":"","s":"常熟"},{"n":"卢腾飞","e":"lu_tengfei@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lutengfei","i":"ltf","a":"","j":"","x":"","s":"邮件归档"},{"n":"陆杨杰","e":"lu_yangjie@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"luyangjie","i":"lyj","a":"","j":"","x":"lu_yangjie","s":"邮件归档"},{"n":"陆英豪","e":"lu_yinghao@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"luyinghao","i":"lyh","a":"","j":"","x":"","s":"CAE"},{"n":"吕良挑","e":"lv_liangtiao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lüliangtiao","i":"llt","a":"","j":"","x":"","s":"常熟"},{"n":"吕然","e":"lv_ran@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"lüran","i":"lr","a":"","j":"","x":"","s":"常熟"},{"n":"罗涛","e":"luo_tao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"luotao","i":"lt","a":"","j":"","x":"","s":"常熟"},{"n":"马一鸣","e":"ma_yiming_lbj@launchdesign.com.cn","d":"","o":"龙创","p":"mayiming","i":"mym","a":"","j":"","x":"","s":"邮件归档"},{"n":"马一鸣","e":"ma_yiming@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"mayiming","i":"mym","a":"","j":"","x":"","s":"常熟"},{"n":"曼德李亮","e":"liliang@mind-ea.cn","d":"曼德项目经理李亮","o":"mind-ea.cn","p":"mandeliliang","i":"mdll","a":"","j":"","x":"","s":"邮件归档"},{"n":"孟尘","e":"meng_chen@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"mengchen","i":"mc","a":"","j":"","x":"","s":"邮件归档"},{"n":"聂冰峰","e":"nie_bingfeng@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"niebingfeng","i":"nbf","a":"","j":"","x":"","s":"常熟"},{"n":"聂佳璇","e":"nie_jiaxuan@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"niejiaxuan","i":"njx","a":"","j":"","x":"","s":"常熟"},{"n":"聂建华","e":"nie_jianhua@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"niejianhua","i":"njh","a":"","j":"","x":"","s":"常熟"},{"n":"聂中坤","e":"nie_zhongkun@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"niezhongkun","i":"nzk","a":"","j":"","x":"","s":"常熟"},{"n":"欧鹏","e":"ou_peng@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"oupeng","i":"op","a":"","j":"","x":"","s":"CAE"},{"n":"潘冠有","e":"pan_guanyou@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"panguanyou","i":"pgy","a":"","j":"","x":"","s":"CAE"},{"n":"潘鑫瑜","e":"xinyu.pan2@geely.com","d":"吉利ADAS UPL","o":"吉利","p":"panxinyu","i":"pxy","a":"","j":"","x":"","s":"邮件归档"},{"n":"齐永庆","e":"qi_yongqing@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"qiyongqing","i":"qyq","a":"","j":"","x":"","s":"常熟"},{"n":"邱宗健","e":"qiu_zongjian@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"qiuzongjian","i":"qzj","a":"","j":"","x":"","s":"CAE"},{"n":"任帅杰","e":"ren_shuaijie@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"renshuaijie","i":"rsj","a":"","j":"","x":"","s":"常熟"},{"n":"任天一","e":"ren_tianyi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"rentianyi","i":"rty","a":"","j":"","x":"","s":"常熟"},{"n":"阮志涛","e":"ruan_zhitao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"ruanzhitao","i":"rzt","a":"","j":"","x":"","s":"常熟"},{"n":"三立陈豪","e":"hao.chen@slworld.com","d":"","o":"slworld.com","p":"sanlichenhao","i":"slch","a":"","j":"","x":"","s":"邮件归档"},{"n":"三立郭竞宇","e":"guojingyu@slworld.com","d":"","o":"slworld.com","p":"sanliguojingyu","i":"slgjy","a":"","j":"","x":"","s":"邮件归档"},{"n":"三立王方","e":"wangfang@slworld.com","d":"三立光学EE","o":"slworld.com","p":"sanliwangfang","i":"slwf","a":"","j":"","x":"","s":"邮件归档"},{"n":"三立宣慧栋","e":"xuan.huidong@slworld.com","d":"三立结构","o":"slworld.com","p":"sanlixuanhuidong","i":"slxhd","a":"","j":"","x":"","s":"邮件归档"},{"n":"三立朱亮亮","e":"zhuliangliang@slworld.com","d":"灯具供应商三立","o":"slworld.com","p":"sanlizhuliangliang","i":"slzll","a":"","j":"","x":"","s":"邮件归档"},{"n":"邵鹏","e":"shao_peng@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"shaopeng","i":"sp","a":"","j":"","x":"","s":"CAE"},{"n":"邵天骏","e":"shao_tianjun@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"shaotianjun","i":"stj","a":"","j":"","x":"","s":"CAE"},{"n":"佘祥志","e":"she_xiangzhi@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"shexiangzhi","i":"sxz","a":"","j":"","x":"","s":"CAE"},{"n":"沈萍","e":"shen_ping@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"shenping","i":"sp","a":"","j":"","x":"","s":"常熟"},{"n":"施帅飞","e":"shi_shuaifei@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"shishuaifei","i":"ssf","a":"","j":"","x":"","s":"CAE"},{"n":"石浩言","e":"shi_haoyan@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"shihaoyan","i":"shy","a":"","j":"","x":"","s":"常熟"},{"n":"石盛羽","e":"shi_shengyu@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"shishengyu","i":"ssy","a":"","j":"","x":"","s":"CAE"},{"n":"宋万龙","e":"song_wanlong@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"songwanlong","i":"swl","a":"","j":"","x":"","s":"CAE"},{"n":"孙军","e":"sunjun2@geely.com","d":"","o":"吉利","p":"sunjun","i":"sj","a":"","j":"","x":"","s":"邮件归档"},{"n":"孙文超","e":"sun_wenchao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"sunwenchao","i":"swc","a":"","j":"","x":"","s":"常熟"},{"n":"汤家骏","e":"tang_jiajun@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"tangjiajun","i":"tjj","a":"","j":"","x":"","s":"CAE"},{"n":"汤婕","e":"tang_jie@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"tangjie","i":"tj","a":"","j":"","x":"","s":"常熟"},{"n":"汤天成","e":"tang_tiancheng@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"tangtiancheng","i":"ttc","a":"","j":"","x":"","s":"CAE"},{"n":"唐蓉","e":"tang_rong@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"tangrong","i":"tr","a":"","j":"","x":"","s":"CAE"},{"n":"唐榕鲜","e":"tang_rongxian@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"tangrongxian","i":"trx","a":"","j":"","x":"","s":"CAE"},{"n":"陶恩浩","e":"tao_enhao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"taoenhao","i":"teh","a":"","j":"","x":"","s":"常熟"},{"n":"汪宸宇","e":"wang_chenyu@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"wangchenyu","i":"wcy","a":"","j":"","x":"","s":"常熟"},{"n":"汪娜","e":"wang_na@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"wangna","i":"wn","a":"","j":"","x":"","s":"CAE"},{"n":"王海超","e":"wanghaichao@js-yishan.cn","d":"","o":"js-yishan.cn","p":"wanghaichao","i":"whc","a":"","j":"","x":"","s":"邮件归档"},{"n":"王君","e":"wang_jun1@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"wangjun","i":"wj","a":"","j":"","x":"","s":"常熟"},{"n":"王乐楠","e":"wang_lenan@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"wanglenan","i":"wln","a":"","j":"","x":"","s":"常熟"},{"n":"王莉","e":"wang_li@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"wangli","i":"wl","a":"","j":"","x":"","s":"CAE"},{"n":"王生龙","e":"wang_shenglong@launchdesign.com.cn","d":"","o":"龙创","p":"wangshenglong","i":"wsl","a":"","j":"","x":"","s":"邮件归档"},{"n":"王硕","e":"wang_shuo@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"wangshuo","i":"ws","a":"","j":"","x":"","s":"常熟"},{"n":"王小磊","e":"wang_xiaolei@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"wangxiaolei","i":"wxl","a":"","j":"","x":"","s":"CAE"},{"n":"王亚帅","e":"wang_yashuai@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"wangyashuai","i":"wys","a":"","j":"","x":"","s":"常熟"},{"n":"王子洋","e":"wang_ziyang@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"wangziyang","i":"wzy","a":"","j":"","x":"","s":"常熟"},{"n":"魏蓝馨","e":"wei_lanxin@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"weilanxin","i":"wlx","a":"","j":"","x":"","s":"常熟"},{"n":"魏猛","e":"wei_meng@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"weimeng","i":"wm","a":"","j":"","x":"","s":"常熟"},{"n":"文小雨","e":"wen_xiaoyu@launchdesign.com.cn","d":"","o":"龙创","p":"wenxiaoyu","i":"wxy","a":"","j":"","x":"","s":"邮件归档"},{"n":"吴泓杉","e":"wu_hongshan@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"wuhongshan","i":"whs","a":"","j":"","x":"","s":"CAE"},{"n":"吴善玉(善玉)","e":"shanyu.wu@geely.com","d":"","o":"吉利","p":"wushanyushanyu","i":"wsysy","a":"","j":"","x":"","s":"邮件归档"},{"n":"肖茹芸","e":"xiao_ruyun@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"xiaoruyun","i":"xry","a":"","j":"","x":"","s":"常熟"},{"n":"肖文","e":"xiao_wen@launchdesign.com.cn","d":"","o":"龙创","p":"xiaowen","i":"xw","a":"","j":"","x":"","s":"邮件归档"},{"n":"谢贝妮","e":"xie_beini@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"xiebeini","i":"xbn","a":"","j":"","x":"","s":"CAE"},{"n":"谢芳铃","e":"fangling.xie@renault.com","d":"雷诺ACDC EE工程师","o":"雷诺","p":"xiefangling","i":"xfl","a":"","j":"","x":"","s":"邮件归档"},{"n":"谢远强","e":"e-yuanqiang.xie@geely.com","d":"ADAS雷达工程师","o":"吉利","p":"xieyuanqiang","i":"xyq","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴杜一平","e":"duyiping@jsxinyun.com.cn","d":"鑫蕴电子","o":"jsxinyun.com.cn","p":"xinyunduyiping","i":"xydyp","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴贡经理","e":"gongjialie@jsxinyun.com.cn","d":"鑫蕴项目经理","o":"jsxinyun.com.cn","p":"xinyungongjingli","i":"xygjl","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴谭庆东","e":"tanqingdong@jsxinyun.com.cn","d":"xinyun结构朱工","o":"jsxinyun.com.cn","p":"xinyuntanqingdong","i":"xytqd","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴徐浩","e":"xuhao@jsxinyun.com.cn","d":"","o":"jsxinyun.com.cn","p":"xinyunxuhao","i":"xyxh","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴张丹丹","e":"zhangdandan@jsxinyun.com.cn","d":"","o":"jsxinyun.com.cn","p":"xinyunzhangdandan","i":"xyzdd","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴张飞","e":"zhangfei@jsxinyun.com.cn","d":"","o":"jsxinyun.com.cn","p":"xinyunzhangfei","i":"xyzf","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴朱耀辉","e":"zhuyaohui@jsxinyun.com.cn","d":"鑫蕴电子","o":"jsxinyun.com.cn","p":"xinyunzhuyaohui","i":"xyzyh","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴左雷","e":"zuolei@jsxinyun.com.cn","d":"","o":"jsxinyun.com.cn","p":"xinyunzuolei","i":"xyzl","a":"","j":"","x":"","s":"邮件归档"},{"n":"鑫蕴Justin 顾雨樵","e":"sales-03@jsxinyun.com.cn","d":"","o":"jsxinyun.com.cn","p":"xinyunjustinguyuqiao","i":"xyjgyq","a":"","j":"","x":"","s":"邮件归档"},{"n":"邢建海","e":"xing_jianhai@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"xingjianhai","i":"xjh","a":"","j":"","x":"","s":"CAE"},{"n":"徐森良","e":"xu_senliang@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"xusenliang","i":"xsl","a":"","j":"","x":"","s":"CAE"},{"n":"徐婷","e":"xu.ting@slworld.com","d":"灯具韩国供应商三立徐婷","o":"slworld.com","p":"xuting","i":"xt","a":"","j":"","x":"","s":"邮件归档"},{"n":"徐微微","e":"xu_weiwei@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"xuweiwei","i":"xww","a":"","j":"","x":"","s":"CAE"},{"n":"徐州雷","e":"xu_zhoulei@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"xuzhoulei","i":"xzl","a":"","j":"","x":"","s":"CAE"},{"n":"许圩华","e":"xu_weihua@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"xuxuhua","i":"xxh","a":"","j":"","x":"","s":"CAE"},{"n":"薛东易","e":"xue_dongyi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"xuedongyi","i":"xdy","a":"","j":"","x":"","s":"常熟"},{"n":"闫昊文","e":"yan_haowen@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yanhaowen","i":"yhw","a":"","j":"","x":"","s":"常熟"},{"n":"闫明威","e":"yan_mingwei@launchdesign.com.cn","d":"","o":"龙创","p":"yanmingwei","i":"ymw","a":"","j":"","x":"","s":"邮件归档"},{"n":"颜飞","e":"yan_fei@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yanfei","i":"yf","a":"","j":"","x":"","s":"常熟"},{"n":"颜杰青","e":"yan_jieqing@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yanjieqing","i":"yjq","a":"","j":"","x":"","s":"常熟"},{"n":"杨春","e":"chunyang@sinhev.com","d":"","o":"sinhev.com","p":"yangchun","i":"yc","a":"","j":"","x":"","s":"邮件归档"},{"n":"杨观龙","e":"yang_guanlong@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"yangguanlong","i":"ygl","a":"","j":"","x":"","s":"CAE"},{"n":"杨海翰","e":"yang_haihan@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"yanghaihan","i":"yhh","a":"","j":"","x":"","s":"CAE"},{"n":"杨天悦","e":"yang_tianyue@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yangtianyue","i":"yty","a":"","j":"","x":"","s":"常熟"},{"n":"杨星","e":"yang_xing@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"yangxing","i":"yx","a":"","j":"","x":"","s":"CAE"},{"n":"杨雪","e":"yang_xue@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"yangxue","i":"yx","a":"","j":"","x":"","s":"CAE"},{"n":"叶磊","e":"lei.ye@renault.com","d":"","o":"雷诺","p":"yelei","i":"yl","a":"","j":"","x":"","s":"邮件归档"},{"n":"尹士程","e":"yin_shicheng@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yinshicheng","i":"ysc","a":"","j":"","x":"","s":"常熟"},{"n":"于天航","e":"yu_tianhang@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yutianhang","i":"yth","a":"","j":"","x":"","s":"常熟"},{"n":"余开文","e":"yu_kaiwen@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yukaiwen","i":"ykw","a":"","j":"","x":"","s":"常熟"},{"n":"俞阳","e":"yu_yang@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yuyang","i":"yy","a":"","j":"","x":"","s":"常熟"},{"n":"喻文杰","e":"yu_wenjie@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yuwenjie","i":"ywj","a":"","j":"","x":"","s":"常熟"},{"n":"袁晨","e":"yuan_chen@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"yuanchen","i":"yc","a":"","j":"","x":"","s":"CAE"},{"n":"袁轮","e":"yuan_lun@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"yuanlun","i":"yl","a":"","j":"","x":"","s":"CAE"},{"n":"袁世民","e":"yuan_shimin@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yuanshimin","i":"ysm","a":"","j":"","x":"","s":"常熟"},{"n":"袁文浩","e":"yuan_wenhao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yuanwenhao","i":"ywh","a":"","j":"","x":"","s":"常熟"},{"n":"岳壮","e":"yue_zhuang@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"yuezhuang","i":"yz","a":"","j":"","x":"","s":"常熟"},{"n":"张丹丹 鑫蕴","e":"dandan.zhang@xinyunglobal.com","d":"鑫蕴RG4F1 PM","o":"xinyunglobal.com","p":"zhangdandanxinyun","i":"zddxy","a":"","j":"","x":"","s":"邮件归档"},{"n":"张丰婷","e":"zhang_fengting@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhangfengting","i":"zft","a":"","j":"","x":"","s":"邮件归档"},{"n":"张景奇","e":"zhang_jingqi@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhangjingqi","i":"zjq","a":"","j":"","x":"","s":"常熟"},{"n":"张俊增","e":"zhang_junzeng@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhangjunzeng","i":"zjz","a":"","j":"","x":"","s":"常熟"},{"n":"张克强","e":"keqiang.zhang3@geely.com","d":"Geely线束","o":"吉利","p":"zhangkeqiang","i":"zkq","a":"","j":"","x":"","s":"邮件归档"},{"n":"张立","e":"zhang_li@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhangli","i":"zl","a":"","j":"","x":"","s":"常熟"},{"n":"张猛","e":"zhang_meng1@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhangmeng","i":"zm","a":"","j":"","x":"","s":"常熟"},{"n":"张硕","e":"zhang_shuo@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhangshuo","i":"zs","a":"","j":"","x":"","s":"常熟"},{"n":"张晓堂","e":"xiaotang.zhang@renault.com","d":"","o":"雷诺","p":"zhangxiaotang","i":"zxt","a":"","j":"","x":"","s":"邮件归档"},{"n":"张艳飞","e":"zhang_yanfei@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhangyanfei","i":"zyf","a":"","j":"","x":"","s":"常熟"},{"n":"张远岭","e":"zhang_yuanling@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"zhangyuanling","i":"zyl","a":"","j":"","x":"","s":"CAE"},{"n":"赵婉霖","e":"zhao_wanlin@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhaowanlin","i":"zwl","a":"","j":"","x":"","s":"常熟"},{"n":"赵雅华","e":"zhao_yahua@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"zhaoyahua","i":"zyh","a":"","j":"","x":"","s":"CAE"},{"n":"赵亚菲","e":"zhao_yafei@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"zhaoyafei","i":"zyf","a":"","j":"","x":"","s":"CAE"},{"n":"周富胜","e":"zhou_fusheng@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhoufusheng","i":"zfs","a":"","j":"","x":"","s":"邮件归档"},{"n":"周骏杰","e":"zhou_junjie@launchdesign.com.cn","d":"","o":"龙创","p":"zhoujunjie","i":"zjj","a":"","j":"","x":"","s":"邮件归档"},{"n":"周杨","e":"zhou_yang@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"zhouyang","i":"zy","a":"","j":"","x":"","s":"CAE"},{"n":"朱成辉","e":"zhu_chenghui@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhuchenghui","i":"zch","a":"","j":"","x":"","s":"常熟"},{"n":"朱嘉铭","e":"zhu_jiaming@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"zhujiaming","i":"zjm","a":"","j":"","x":"","s":"CAE"},{"n":"朱锦明","e":"zhu_jinming@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhujinming","i":"zjm","a":"","j":"","x":"","s":"常熟"},{"n":"朱贤隆","e":"zhu_xianlong@launchdesign.com.cn","d":"龙创总部/CAE","o":"龙创","p":"zhuxianlong","i":"zxl","a":"","j":"","x":"","s":"CAE"},{"n":"朱晓楠","e":"zhu_xiaonan@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zhuxiaonan","i":"zxn","a":"","j":"","x":"","s":"邮件归档"},{"n":"朱耀辉 鑫蕴","e":"yaohui.zhu@xinyunglobal.com","d":"","o":"xinyunglobal.com","p":"zhuyaohuixinyun","i":"zyhxy","a":"","j":"","x":"","s":"邮件归档"},{"n":"左立涛","e":"zuo_litao@launchdesign.com.cn","d":"常熟分公司","o":"龙创","p":"zuolitao","i":"zlt","a":"","j":"","x":"","s":"常熟"},{"n":"Alain Maillot","e":"alain.maillot@renault.com","d":"RG4F1 CVE","o":"雷诺","p":"alainmaillot","i":"am","a":"","j":"","x":"","s":"邮件归档"},{"n":"Allen Zhang","e":"allen.zhang@renault.com","d":"ACDC 总布置","o":"雷诺","p":"allenzhang","i":"az","a":"","j":"","x":"","s":"邮件归档"},{"n":"Angela徐","e":"angela.xu@renault.com","d":"","o":"雷诺","p":"angelaxu","i":"ax","a":"","j":"","x":"","s":"邮件归档"},{"n":"antonio.l.mendes","e":"antonio.l.mendes@renault.com","d":"","o":"雷诺","p":"antoniolmendes","i":"alm","a":"","j":"","x":"","s":"邮件归档"},{"n":"Aparicia Frederic","e":"frederic.aparici@ampere.cars","d":"","o":"ampere.cars","p":"apariciafrederic","i":"af","a":"","j":"","x":"","s":"邮件归档"},{"n":"BENICIO Igor","e":"igor.i.benicio@renault.com","d":"","o":"雷诺","p":"benicioigor","i":"bi","a":"","j":"","x":"","s":"邮件归档"},{"n":"bono.liu","e":"bono.liu@renault.com","d":"","o":"雷诺","p":"bonoliu","i":"bl","a":"","j":"","x":"","s":"邮件归档"},{"n":"BOUTET Julien","e":"julien.boutet@renault.com","d":"","o":"雷诺","p":"boutetjulien","i":"bj","a":"","j":"","x":"","s":"邮件归档"},{"n":"BRUMENT Thierry","e":"thierry.brument@renault.com","d":"","o":"雷诺","p":"brumentthierry","i":"bt","a":"","j":"","x":"","s":"邮件归档"},{"n":"Bryan Tan","e":"bryan.tan@molb.com.cn","d":"雷诺武汉外观认可工程师","o":"molb.com.cn","p":"bryantan","i":"bt","a":"","j":"","x":"","s":"邮件归档"},{"n":"Bufan","e":"bufan@xinyunglobal.com","d":"","o":"xinyunglobal.com","p":"bufan","i":"b","a":"","j":"","x":"","s":"邮件归档"},{"n":"Byungyoon Choi","e":"byeongyun.choi@slworld.com","d":"","o":"slworld.com","p":"byungyoonchoi","i":"bc","a":"","j":"","x":"","s":"邮件归档"},{"n":"CAO Bill","e":"bill.cao@renault.com","d":"","o":"雷诺","p":"caobill","i":"cb","a":"","j":"","x":"","s":"邮件归档"},{"n":"CAPPERON Stephane","e":"stephane.capperon@ampere.cars","d":"","o":"ampere.cars","p":"capperonstephane","i":"cs","a":"","j":"","x":"","s":"邮件归档"},{"n":"CAPPERON Stephane","e":"stephane.capperon@renault.com","d":"","o":"雷诺","p":"capperonstephane","i":"cs","a":"","j":"","x":"","s":"邮件归档"},{"n":"CAREY Liu","e":"carey.liu@renault.com","d":"ACDC 线束 刘波","o":"雷诺","p":"careyliu","i":"cl","a":"","j":"","x":"","s":"邮件归档"},{"n":"CHANG Leo","e":"leo.chang@renault.com","d":"HCM Owner","o":"雷诺","p":"changleo","i":"cl","a":"","j":"","x":"","s":"邮件归档"},{"n":"chaos","e":"chaos@scae-sh.com","d":"","o":"scae-sh.com","p":"chaos","i":"c","a":"","j":"","x":"","s":"邮件归档"},{"n":"Cho Hyunho","e":"hyunho.cho@splautom.com","d":"","o":"splautom.com","p":"chohyunho","i":"ch","a":"","j":"","x":"","s":"邮件归档"},{"n":"CHUN Stanley","e":"stanley.chun@renault.com","d":"","o":"雷诺","p":"chunstanley","i":"cs","a":"","j":"","x":"","s":"邮件归档"},{"n":"Chun Wang","e":"chun.wang@valeo.com","d":"灯具供应商Valeo销售","o":"法雷奥","p":"chunwang","i":"cw","a":"","j":"","x":"","s":"邮件归档"},{"n":"CHUNG Jinwon","e":"jinwon.chung@renault.com","d":"","o":"雷诺","p":"chungjinwon","i":"cj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Colin Wu","e":"colin.wu@renault.com","d":"ACDC EE leader","o":"雷诺","p":"colinwu","i":"cw","a":"","j":"","x":"","s":"邮件归档"},{"n":"COLLET Henri (renexter)","e":"henri.collet-extern@renault.com","d":"","o":"雷诺","p":"collethenrirenexter","i":"chr","a":"","j":"","x":"","s":"邮件归档"},{"n":"COSTANTINI-JUNIOR Luiz","e":"luiz.costantini@renault.com","d":"巴西售后","o":"雷诺","p":"costantinijuniorluiz","i":"cjl","a":"","j":"","x":"","s":"邮件归档"},{"n":"CRASNIER Julien","e":"julien.crasnier@renault.com","d":"","o":"雷诺","p":"crasnierjulien","i":"cj","a":"","j":"","x":"","s":"邮件归档"},{"n":"daesu.shin@renault.com","e":"daesu.shin@renault.com","d":"RK 灯具 SQT","o":"雷诺","p":"daesushinrenaultcom","i":"dsrc","a":"","j":"","x":"Shin Daesu","s":"邮件归档"},{"n":"daniella.veiga","e":"daniella.veiga@renault.com","d":"","o":"雷诺","p":"daniellaveiga","i":"dv","a":"","j":"","x":"","s":"邮件归档"},{"n":"dayun.kim","e":"dayun.kim@renault.com","d":"","o":"雷诺","p":"dayunkim","i":"dk","a":"","j":"","x":"","s":"邮件归档"},{"n":"DE-COURTIVRON Joseph","e":"joseph.de-courtivron@renault.com","d":"雷诺测试工程师","o":"雷诺","p":"decourtivronjoseph","i":"dcj","a":"","j":"","x":"","s":"邮件归档"},{"n":"DE-LA-O-RODRIGUEZ Antonio","e":"antonio.delao@renault.com","d":"","o":"雷诺","p":"delaorodriguezantonio","i":"dlora","a":"","j":"","x":"","s":"邮件归档"},{"n":"DEKANOSIDZE Sopiko","e":"sophie.dekanosidze@ampere.cars","d":"","o":"ampere.cars","p":"dekanosidzesopiko","i":"ds","a":"","j":"","x":"","s":"邮件归档"},{"n":"deng_yunfeng","e":"deng_yunfeng@launchdesign.com.cn","d":"","o":"龙创","p":"dengyunfeng","i":"dy","a":"","j":"","x":"","s":"邮件归档"},{"n":"DESROCHES Arnaud","e":"arnaud.desroches@renault.com","d":"","o":"雷诺","p":"desrochesarnaud","i":"da","a":"","j":"","x":"","s":"邮件归档"},{"n":"DING Phil","e":"phil.ding@renault.com","d":"","o":"雷诺","p":"dingphil","i":"dp","a":"","j":"","x":"","s":"邮件归档"},{"n":"Donggun Yeo","e":"donggunyeo@slworld.com","d":"","o":"slworld.com","p":"donggunyeo","i":"dy","a":"","j":"","x":"","s":"邮件归档"},{"n":"Dongkyu Byeon","e":"byeondk@slworld.com","d":"","o":"slworld.com","p":"dongkyubyeon","i":"db","a":"","j":"","x":"","s":"邮件归档"},{"n":"Dongwook Kim","e":"dongwookkim@slworld.com","d":"","o":"slworld.com","p":"dongwookkim","i":"dk","a":"","j":"","x":"","s":"邮件归档"},{"n":"du_hao","e":"du_hao@launchdesign.com.cn","d":"","o":"龙创","p":"duhao","i":"dh","a":"","j":"","x":"","s":"邮件归档"},{"n":"Elise Bocquet","e":"elise.bocquet-extern@renault.com","d":"法国造型数据PRISM管理","o":"雷诺","p":"elisebocquet","i":"eb","a":"","j":"","x":"","s":"邮件归档"},{"n":"eric.ravon","e":"eric.ravon@renault.com","d":"","o":"雷诺","p":"ericravon","i":"er","a":"","j":"","x":"","s":"邮件归档"},{"n":"Fabrice Barthelemy","e":"fabrice.barthelemy@renault.com","d":"雷诺物流工程师","o":"雷诺","p":"fabricebarthelemy","i":"fb","a":"","j":"","x":"","s":"邮件归档"},{"n":"FLEUROT Cyrille","e":"cyrille.fleurot@renault.com","d":"","o":"雷诺","p":"fleurotcyrille","i":"fc","a":"","j":"","x":"","s":"邮件归档"},{"n":"FREDERIC Cedric (renexter)","e":"cedric.c.frederic-renexter@renault.com","d":"Renualt Lighitng","o":"雷诺","p":"fredericcedricrenexter","i":"fcr","a":"","j":"","x":"","s":"邮件归档"},{"n":"frederico.gualberto","e":"frederico.gualberto@renault.com","d":"","o":"雷诺","p":"fredericogualberto","i":"fg","a":"","j":"","x":"","s":"邮件归档"},{"n":"freya.liu","e":"freya.liu@renault.com","d":"","o":"雷诺","p":"freyaliu","i":"fl","a":"","j":"","x":"","s":"邮件归档"},{"n":"FUHRMANN Rudolph","e":"rudolph.fuhrmann@renault.com","d":"","o":"雷诺","p":"fuhrmannrudolph","i":"fr","a":"","j":"","x":"","s":"邮件归档"},{"n":"fuyux","e":"fuyux@scae-sh.com","d":"","o":"scae-sh.com","p":"fuyux","i":"f","a":"","j":"","x":"","s":"邮件归档"},{"n":"gavin.yang","e":"gavin.yang@renault.com","d":"ACDC采购管理","o":"雷诺","p":"gavinyang","i":"gy","a":"","j":"","x":"","s":"邮件归档"},{"n":"Geely 杜宁波","e":"ningbo.du@geely.com","d":"","o":"吉利","p":"geelyduningbo","i":"gdnb","a":"","j":"","x":"","s":"邮件归档"},{"n":"Geely 冯文静(Amanda)","e":"wenjing.feng@geely.com","d":"","o":"吉利","p":"geelyfengwenjingamanda","i":"gfwja","a":"","j":"","x":"","s":"邮件归档"},{"n":"Geely 石莹","e":"ying.shi3@geely.com","d":"","o":"吉利","p":"geelyshiying","i":"gsy","a":"","j":"","x":"","s":"邮件归档"},{"n":"Geely EXT 陆中飞","e":"zhongfei.lu@geely.com","d":"","o":"吉利","p":"geelyextluzhongfei","i":"gelzf","a":"","j":"","x":"","s":"邮件归档"},{"n":"Geely INT 郭子豪","e":"zihao.guo6@geely.com","d":"","o":"吉利","p":"geelyintguozihao","i":"gigzh","a":"","j":"","x":"","s":"邮件归档"},{"n":"GEELY郑宇翔","e":"yuxiang.zheng@geely.com","d":"","o":"吉利","p":"geelyzhengyuxiang","i":"gzyx","a":"","j":"","x":"","s":"邮件归档"},{"n":"genz","e":"genz@scae-sh.com","d":"","o":"scae-sh.com","p":"genz","i":"g","a":"","j":"","x":"","s":"邮件归档"},{"n":"GILLAIZEAU Olivia","e":"olivia.gillaizeau@renault.com","d":"","o":"雷诺","p":"gillaizeauolivia","i":"go","a":"","j":"","x":"","s":"邮件归档"},{"n":"gopinath-p.palanisamy","e":"gopinath-p.palanisamy@rntbci.com","d":"","o":"雷诺","p":"gopinathppalanisamy","i":"gpp","a":"","j":"","x":"","s":"邮件归档"},{"n":"GUAN Jian","e":"jian.guan-extern@renault.com","d":"ACDC EE SW Quality","o":"雷诺","p":"guanjian","i":"gj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Guannan TANG","e":"guannan.tang@valeo.com","d":"灯具Valeo项目经理","o":"法雷奥","p":"guannantang","i":"gt","a":"","j":"","x":"","s":"邮件归档"},{"n":"HAN Hyungho","e":"hyungho.han@renault.com","d":"","o":"雷诺","p":"hanhyungho","i":"hh","a":"","j":"","x":"","s":"邮件归档"},{"n":"Han Pangee","e":"pangee.han@renault.com","d":"RK Busan Geometry","o":"雷诺","p":"hanpangee","i":"hp","a":"","j":"","x":"pangee.han","s":"邮件归档"},{"n":"Harini","e":"harini.venkatesaperumal@rntbci.com","d":"","o":"雷诺","p":"harini","i":"h","a":"","j":"","x":"","s":"邮件归档"},{"n":"HE Jia","e":"jia.he@renault.com","d":"ACDC电子硬件","o":"雷诺","p":"hejia","i":"hj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Heeseong Jo","e":"heeseong.jo@slworld.com","d":"","o":"slworld.com","p":"heeseongjo","i":"hj","a":"","j":"","x":"","s":"邮件归档"},{"n":"HONG Michael","e":"michael.hong@renault.com","d":"","o":"雷诺","p":"hongmichael","i":"hm","a":"","j":"","x":"","s":"邮件归档"},{"n":"HUANG Bob","e":"bob.huang@renault.com","d":"","o":"雷诺","p":"huangbob","i":"hb","a":"","j":"","x":"","s":"邮件归档"},{"n":"HUANG Clarissa","e":"clarissa.huang@renault.com","d":"","o":"雷诺","p":"huangclarissa","i":"hc","a":"","j":"","x":"","s":"邮件归档"},{"n":"HUANG Ethan","e":"ethan.huang@renault.com","d":"ACDC 功能安全专家","o":"雷诺","p":"huangethan","i":"he","a":"","j":"","x":"","s":"邮件归档"},{"n":"Hyeongju Kim","e":"hyoungjukim@slworld.com","d":"","o":"slworld.com","p":"hyeongjukim","i":"hk","a":"","j":"","x":"","s":"邮件归档"},{"n":"hyeonwoo.jin","e":"hyeonwoo.jin@splautom.com","d":"","o":"splautom.com","p":"hyeonwoojin","i":"hj","a":"","j":"","x":"","s":"邮件归档"},{"n":"imtiaz.ahamed","e":"imtiaz.ahamed@renault.com","d":"","o":"雷诺","p":"imtiazahamed","i":"ia","a":"","j":"","x":"","s":"邮件归档"},{"n":"jaehyoungpark","e":"jaehyoungpark@slworld.com","d":"","o":"slworld.com","p":"jaehyoungpark","i":"j","a":"","j":"","x":"","s":"邮件归档"},{"n":"James Park","e":"junseok.park@amslighting.co.kr","d":"大灯供应商AMS Design team manager","o":"amslighting.co.kr","p":"jamespark","i":"jp","a":"","j":"","x":"","s":"邮件归档"},{"n":"James Qiao","e":"james.qiao@renault.com","d":"ACDC 整车集成经理","o":"雷诺","p":"jamesqiao","i":"jq","a":"","j":"","x":"","s":"邮件归档"},{"n":"jb.kim","e":"jb.kim@splautom.com","d":"","o":"splautom.com","p":"jbkim","i":"jk","a":"","j":"","x":"","s":"邮件归档"},{"n":"JEON Inchan","e":"inchan.jeon@renault.com","d":"","o":"雷诺","p":"jeoninchan","i":"ji","a":"","j":"","x":"","s":"邮件归档"},{"n":"jeonghan.kim","e":"jeonghan.kim@splautom.com","d":"","o":"splautom.com","p":"jeonghankim","i":"jk","a":"","j":"","x":"","s":"邮件归档"},{"n":"jeonghun.kim","e":"jeonghun.kim@splautom.com","d":"","o":"splautom.com","p":"jeonghunkim","i":"jk","a":"","j":"","x":"","s":"邮件归档"},{"n":"jeonghwan.park","e":"jeonghwan.park@splautom.com","d":"","o":"splautom.com","p":"jeonghwanpark","i":"jp","a":"","j":"","x":"","s":"邮件归档"},{"n":"Jessica. Lourenco","e":"jessica.lourenco@renault.com","d":"RG4F1 CPM","o":"雷诺","p":"jessicalourenco","i":"jl","a":"","j":"","x":"","s":"邮件归档"},{"n":"jinseok.kim","e":"jinseok.kim@splautom.com","d":"","o":"splautom.com","p":"jinseokkim","i":"jk","a":"","j":"","x":"","s":"邮件归档"},{"n":"jinsheng.cui","e":"jinsheng.cui@geely.com","d":"","o":"吉利","p":"jinshengcui","i":"jc","a":"","j":"","x":"","s":"邮件归档"},{"n":"Jinwoo Park","e":"jinwoopark@slworld.com","d":"","o":"slworld.com","p":"jinwoopark","i":"jp","a":"","j":"","x":"","s":"邮件归档"},{"n":"JONG MIN LEE","e":"jongminlee@slworld.com","d":"","o":"slworld.com","p":"jongminlee","i":"jml","a":"","j":"","x":"","s":"邮件归档"},{"n":"Jongkyo Jung","e":"jungjk@slworld.com","d":"","o":"slworld.com","p":"jongkyojung","i":"jj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Jongmin Yoon","e":"jongmin.yoon@slworld.com","d":"","o":"slworld.com","p":"jongminyoon","i":"jy","a":"","j":"","x":"","s":"邮件归档"},{"n":"jongsun.park","e":"jongsun.park@renault.com","d":"","o":"雷诺","p":"jongsunpark","i":"jp","a":"","j":"","x":"","s":"邮件归档"},{"n":"Joo Kyungrak","e":"kyungrak.joo@splautom.com","d":"","o":"splautom.com","p":"jookyungrak","i":"jk","a":"","j":"","x":"","s":"邮件归档"},{"n":"Joseph Godwin","e":"joseph-godwin.vinancius@rntbci.com","d":"","o":"雷诺","p":"josephgodwin","i":"jg","a":"","j":"","x":"","s":"邮件归档"},{"n":"JOVANOVIC Nicolas (renexter)","e":"nicolas.jovanovic-renexter@renault.com","d":"","o":"雷诺","p":"jovanovicnicolasrenexter","i":"jnr","a":"","j":"","x":"","s":"邮件归档"},{"n":"JUN Taksoo","e":"taksoo.jun@renault.com","d":"RK SCM Chief (deliverable)","o":"雷诺","p":"juntaksoo","i":"jt","a":"","j":"","x":"","s":"邮件归档"},{"n":"jungmin.yoon","e":"jungmin.yoon@renault.com","d":"","o":"雷诺","p":"jungminyoon","i":"jy","a":"","j":"","x":"","s":"邮件归档"},{"n":"Justin Jing","e":"justin.jing@renault.com","d":"ACDC EE Eng","o":"雷诺","p":"justinjing","i":"jj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Kang Daehee","e":"daehee.kang@renault.com","d":"RK 外观认可工程师","o":"雷诺","p":"kangdaehee","i":"kd","a":"","j":"","x":"","s":"邮件归档"},{"n":"kari.jia-extern","e":"kari.jia-extern@renault.com","d":"","o":"雷诺","p":"karijiaextern","i":"kje","a":"","j":"","x":"","s":"邮件归档"},{"n":"karthick.munichamy","e":"karthick.munichamy@rntbci.com","d":"","o":"雷诺","p":"karthickmunichamy","i":"km","a":"","j":"","x":"Karthick","s":"邮件归档"},{"n":"Ke.Lu4","e":"ke.lu4@geely.com","d":"","o":"吉利","p":"kelu","i":"kl","a":"","j":"","x":"","s":"邮件归档"},{"n":"KIM Hyungyung","e":"hyungyung.kim@renault.com","d":"","o":"雷诺","p":"kimhyungyung","i":"kh","a":"","j":"","x":"","s":"邮件归档"},{"n":"KIM Jaedong","e":"jaedong2.kim@renault.com","d":"","o":"雷诺","p":"kimjaedong","i":"kj","a":"","j":"","x":"","s":"邮件归档"},{"n":"KIM Jaewon","e":"jaewon.k.kim@renault.com","d":"雷诺韩国buyer","o":"雷诺","p":"kimjaewon","i":"kj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Kim Jingyu","e":"jingyu.kim@splautom.com","d":"SPL assistant manager","o":"splautom.com","p":"kimjingyu","i":"kj","a":"","j":"","x":"","s":"邮件归档"},{"n":"KIM Junghee","e":"junghee3.kim@renault.com","d":"","o":"雷诺","p":"kimjunghee","i":"kj","a":"","j":"","x":"","s":"邮件归档"},{"n":"KIM Juyoung","e":"juyoung2.kim@renault.com","d":"","o":"雷诺","p":"kimjuyoung","i":"kj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Kim Kihyun","e":"kihyun.kim@amslighting.co.kr","d":"大灯供应商电子工程师","o":"amslighting.co.kr","p":"kimkihyun","i":"kk","a":"","j":"","x":"","s":"邮件归档"},{"n":"KO Gibeom","e":"gibeom.ko@renault.com","d":"","o":"雷诺","p":"kogibeom","i":"kg","a":"","j":"","x":"","s":"邮件归档"},{"n":"kuppagalla-ramesh.mullaiah-kuppagalla-extern","e":"kuppagalla-ramesh.mullaiah-kuppagalla-extern@renault.com","d":"","o":"雷诺","p":"kuppagallarameshmullaiahkuppagallaextern","i":"krmke","a":"","j":"","x":"","s":"邮件归档"},{"n":"leandro.marabotto","e":"leandro.marabotto@renault.com","d":"","o":"雷诺","p":"leandromarabotto","i":"lm","a":"","j":"","x":"","s":"邮件归档"},{"n":"LECLERCQ Laurent","e":"laurent.leclercq@renault.com","d":"Renualt Lighiting","o":"雷诺","p":"leclercqlaurent","i":"ll","a":"","j":"","x":"","s":"邮件归档"},{"n":"Lee Garam","e":"garam.g.lee@renault.com","d":"雷诺外饰 & 大灯采购","o":"雷诺","p":"leegaram","i":"lg","a":"","j":"","x":"","s":"邮件归档"},{"n":"LEE Junghun","e":"junghun.lee@renault.com","d":"","o":"雷诺","p":"leejunghun","i":"lj","a":"","j":"","x":"","s":"邮件归档"},{"n":"LEE Siyeon","e":"siyeon.lee@renault.com","d":"","o":"雷诺","p":"leesiyeon","i":"ls","a":"","j":"","x":"","s":"邮件归档"},{"n":"Leegh","e":"leegh@slworld.com","d":"灯具供应商三立销售","o":"slworld.com","p":"leegh","i":"l","a":"","j":"","x":"","s":"邮件归档"},{"n":"leekangbong","e":"leekb@slworld.com","d":"","o":"slworld.com","p":"leekangbong","i":"l","a":"","j":"","x":"","s":"邮件归档"},{"n":"Leonardo Santos","e":"leonardo.l.santos@renault.com","d":"Renualt BR 整车安全","o":"雷诺","p":"leonardosantos","i":"ls","a":"","j":"","x":"","s":"邮件归档"},{"n":"LI Sam","e":"sam.li@renault.com","d":"","o":"雷诺","p":"lisam","i":"ls","a":"","j":"","x":"","s":"邮件归档"},{"n":"LI Sarah","e":"sarah.li@renault.com","d":"","o":"雷诺","p":"lisarah","i":"ls","a":"","j":"","x":"","s":"邮件归档"},{"n":"Lim Chulhee","e":"chulhee.lim@renault.com","d":"RG4F1 韩国总装","o":"雷诺","p":"limchulhee","i":"lc","a":"","j":"","x":"","s":"邮件归档"},{"n":"lingpeng.zeng","e":"lingpeng.zeng@geely.com","d":"","o":"吉利","p":"lingpengzeng","i":"lz","a":"","j":"","x":"","s":"邮件归档"},{"n":"Lucas Coelho","e":"lucas.l.coelho@renault.com","d":"雷诺数据管理零件号下批","o":"雷诺","p":"lucascoelho","i":"lc","a":"","j":"","x":"","s":"邮件归档"},{"n":"MA Lin","e":"lin.ma@renault.com","d":"ACDC EE Cybersecurity","o":"雷诺","p":"malin","i":"ml","a":"","j":"","x":"","s":"邮件归档"},{"n":"ma_xinyu","e":"ma_xinyu@launchdesign.com.cn","d":"","o":"龙创","p":"maxinyu","i":"mx","a":"","j":"","x":"","s":"邮件归档"},{"n":"MALCUY Jean-Luc","e":"jean-luc.malcuy@renault.com","d":"","o":"雷诺","p":"malcuyjeanluc","i":"mjl","a":"","j":"","x":"","s":"邮件归档"},{"n":"MANTHU Praveenkumar","e":"praveen-kumar.manthu@renault.com","d":"","o":"雷诺","p":"manthupraveenkumar","i":"mp","a":"","j":"","x":"","s":"邮件归档"},{"n":"MAZIGH Ilhem","e":"ilhem.mazigh@renault.com","d":"RENUALT法国光学工程","o":"雷诺","p":"mazighilhem","i":"mi","a":"","j":"","x":"","s":"邮件归档"},{"n":"mederic.mertz","e":"mederic.mertz@renault.com","d":"","o":"雷诺","p":"medericmertz","i":"mm","a":"","j":"","x":"","s":"邮件归档"},{"n":"MIND 前灯兰洋洋","e":"lanyangyang@mind-ea.cn","d":"","o":"mind-ea.cn","p":"mindqiandenglanyangyang","i":"mqdlyy","a":"","j":"","x":"","s":"邮件归档"},{"n":"MIND 商务范香琴","e":"fanxiangqin@mind-ea.cn","d":"","o":"mind-ea.cn","p":"mindshangwufanxiangqin","i":"mswfxq","a":"","j":"","x":"","s":"邮件归档"},{"n":"MIND 尾灯电子卢方方","e":"lufangfang@mind-ea.cn","d":"","o":"mind-ea.cn","p":"mindweidengdianzilufangfang","i":"mwddzlff","a":"","j":"","x":"","s":"邮件归档"},{"n":"MIND胡军辉","e":"hujunhui@mind-ea.cn","d":"","o":"mind-ea.cn","p":"mindhujunhui","i":"mhjh","a":"","j":"","x":"","s":"邮件归档"},{"n":"MIND前灯电子陈枫","e":"chenfeng@mind-ea.cn","d":"","o":"mind-ea.cn","p":"mindqiandengdianzichenfeng","i":"mqddzcf","a":"","j":"","x":"","s":"邮件归档"},{"n":"MIND尾灯喻玺","e":"yuxi@mind-ea.cn","d":"","o":"mind-ea.cn","p":"mindweidengyuxi","i":"mwdyx","a":"","j":"","x":"","s":"邮件归档"},{"n":"minyoung.kim","e":"minyoung.kim@renault.com","d":"","o":"雷诺","p":"minyoungkim","i":"mk","a":"","j":"","x":"","s":"邮件归档"},{"n":"MUNICHAMY Karthick","e":"karthick.munichamy@renault.com","d":"","o":"雷诺","p":"munichamykarthick","i":"mk","a":"","j":"","x":"","s":"邮件归档"},{"n":"nanay","e":"nanay@scae-sh.com","d":"","o":"scae-sh.com","p":"nanay","i":"n","a":"","j":"","x":"","s":"邮件归档"},{"n":"PARK Junhyun","e":"junhyun.park@renault.com","d":"雷诺工艺","o":"雷诺","p":"parkjunhyun","i":"pj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Park Taesool","e":"taesool.park@renault.com","d":"RK Aftersales","o":"雷诺","p":"parktaesool","i":"pt","a":"","j":"","x":"","s":"邮件归档"},{"n":"PECHOUX Charles","e":"charles.pechoux@renault.com","d":"","o":"雷诺","p":"pechouxcharles","i":"pc","a":"","j":"","x":"","s":"邮件归档"},{"n":"PEDRETTI Vincent","e":"vincent.pedretti@renault.com","d":"RG4F1 RHD 造型总监","o":"雷诺","p":"pedrettivincent","i":"pv","a":"","j":"","x":"","s":"邮件归档"},{"n":"PETIT Lionel","e":"lionel.petit@renault.com","d":"","o":"雷诺","p":"petitlionel","i":"pl","a":"","j":"","x":"","s":"邮件归档"},{"n":"PICARD Guillaume-Henry","e":"guillaume-henry.picard@renault.com","d":"","o":"雷诺","p":"picardguillaumehenry","i":"pgh","a":"","j":"","x":"Henry","s":"邮件归档"},{"n":"Praveen Kumar Manthu","e":"praveen-kumar.manthu@rntbci.com","d":"印度工艺团队","o":"雷诺","p":"praveenkumarmanthu","i":"pkm","a":"","j":"","x":"","s":"邮件归档"},{"n":"qihui.ren","e":"qihui.ren@minthgroup.com","d":"","o":"敏实","p":"qihuiren","i":"qr","a":"","j":"","x":"","s":"邮件归档"},{"n":"qing.zhang","e":"qing.zhang@sinhev.com","d":"","o":"sinhev.com","p":"qingzhang","i":"qz","a":"","j":"","x":"","s":"邮件归档"},{"n":"Remi Hostallier","e":"remi.hostallier@renault.com","d":"RG EXT Aftersales","o":"雷诺","p":"remihostallier","i":"rh","a":"","j":"","x":"","s":"邮件归档"},{"n":"renata.seara","e":"renata.seara@renault.com","d":"","o":"雷诺","p":"renataseara","i":"rs","a":"","j":"","x":"","s":"邮件归档"},{"n":"ROCHA Robson","e":"robson.m.rocha@renault.com","d":"","o":"雷诺","p":"rocharobson","i":"rr","a":"","j":"","x":"","s":"邮件归档"},{"n":"Rongshen.Li (李荣申)","e":"rongshenl@hascovision.com","d":"HASCO EE ENG","o":"HASCO","p":"rongshenlilirongshen","i":"rllrs","a":"","j":"","x":"华域李荣申","s":"邮件归档"},{"n":"ROSARIO Luana","e":"luana.martins@renault.com","d":"","o":"雷诺","p":"rosarioluana","i":"rl","a":"","j":"","x":"","s":"邮件归档"},{"n":"SAINT-IGNAN Guillaume","e":"guillaume.saint-ignan@renault.com","d":"","o":"雷诺","p":"saintignanguillaume","i":"sig","a":"","j":"","x":"","s":"邮件归档"},{"n":"samuel.he","e":"samuel.he@renault.com","d":"","o":"雷诺","p":"samuelhe","i":"sh","a":"","j":"","x":"","s":"邮件归档"},{"n":"Sanghyup","e":"sanghyup.lee@slworld.com","d":"SL PM","o":"slworld.com","p":"sanghyup","i":"s","a":"","j":"","x":"","s":"邮件归档"},{"n":"SEO Wonkyo","e":"wonkyo.seo@renault.com","d":"","o":"雷诺","p":"seowonkyo","i":"sw","a":"","j":"","x":"","s":"邮件归档"},{"n":"Seunghyeon Jung","e":"jungby@slworld.com","d":"","o":"slworld.com","p":"seunghyeonjung","i":"sj","a":"","j":"","x":"","s":"邮件归档"},{"n":"sevin.sun","e":"sevin.sun@renault.com","d":"","o":"雷诺","p":"sevinsun","i":"ss","a":"","j":"","x":"","s":"邮件归档"},{"n":"SHI Yu","e":"yu.shi@renault.com","d":"","o":"雷诺","p":"shiyu","i":"sy","a":"","j":"","x":"","s":"邮件归档"},{"n":"SHIN Ickchang","e":"ickchang.shin@renault.com","d":"","o":"雷诺","p":"shinickchang","i":"si","a":"","j":"","x":"","s":"邮件归档"},{"n":"SIMARD Denis","e":"denis.simard@dacia.com","d":"","o":"Dacia","p":"simarddenis","i":"sd","a":"","j":"","x":"","s":"邮件归档"},{"n":"Sofia Laranjeira","e":"sofia.laranjeira-torres-vieira@renault.com","d":"","o":"雷诺","p":"sofialaranjeira","i":"sl","a":"","j":"","x":"","s":"邮件归档"},{"n":"Song Cheng","e":"cheng.song@renault.com","d":"雷诺采购","o":"雷诺","p":"songcheng","i":"sc","a":"","j":"","x":"","s":"邮件归档"},{"n":"soogon.ha","e":"soogon.ha@splautom.com","d":"","o":"splautom.com","p":"soogonha","i":"sh","a":"","j":"","x":"","s":"邮件归档"},{"n":"SOUSA Darlan","e":"darlan.sousa@renault.com","d":"雷诺巴西认证工程师","o":"雷诺","p":"sousadarlan","i":"sd","a":"","j":"","x":"","s":"邮件归档"},{"n":"stephana.correa","e":"stephana.correa@renault.com","d":"","o":"雷诺","p":"stephanacorrea","i":"sc","a":"","j":"","x":"","s":"邮件归档"},{"n":"stephanie.martin","e":"stephanie.martin@renault.com","d":"","o":"雷诺","p":"stephaniemartin","i":"sm","a":"","j":"","x":"","s":"邮件归档"},{"n":"SUNG Junyong","e":"junyong.sung@renault.com","d":"","o":"雷诺","p":"sungjunyong","i":"sj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Sunho Kim","e":"kimsunho@slworld.com","d":"","o":"slworld.com","p":"sunhokim","i":"sk","a":"","j":"","x":"","s":"邮件归档"},{"n":"taoz02","e":"taoz02@hascovision.com","d":"","o":"HASCO","p":"taoz","i":"t","a":"","j":"","x":"","s":"邮件归档"},{"n":"tiago.damico","e":"tiago.damico@renault.com","d":"巴西工厂工程师","o":"雷诺","p":"tiagodamico","i":"td","a":"","j":"","x":"","s":"邮件归档"},{"n":"tingting.zhang","e":"tingting.zhang@renault.com","d":"ACDC采购管理","o":"雷诺","p":"tingtingzhang","i":"tz","a":"","j":"","x":"","s":"邮件归档"},{"n":"VATHONNE Nicolas","e":"nicolas.vathonne@ampere.cars","d":"雷诺CAS造型师","o":"ampere.cars","p":"vathonnenicolas","i":"vn","a":"","j":"","x":"","s":"邮件归档"},{"n":"VINANCIUS Joseph-Godwin","e":"joseph-godwin.vinancius@renault.com","d":"","o":"雷诺","p":"vinanciusjosephgodwin","i":"vjg","a":"","j":"","x":"","s":"邮件归档"},{"n":"WALTER Hyerin","e":"hyerin.walter@renault.com","d":"雷诺电机工程师","o":"雷诺","p":"walterhyerin","i":"wh","a":"","j":"","x":"","s":"邮件归档"},{"n":"WANG Biao (renexter)","e":"biao.wang-extern@renault.com","d":"HCM Function Owner","o":"雷诺","p":"wangbiaorenexter","i":"wbr","a":"","j":"","x":"","s":"邮件归档"},{"n":"WANG Camille","e":"camille.wang@renault.com","d":"ACDC 法规专家王乐","o":"雷诺","p":"wangcamille","i":"wc","a":"","j":"","x":"","s":"邮件归档"},{"n":"WANG Jilly","e":"jilly.wang@renault.com","d":"","o":"雷诺","p":"wangjilly","i":"wj","a":"","j":"","x":"","s":"邮件归档"},{"n":"WANG Ruoyu","e":"ruoyu.wang-extern@renault.com","d":"雷诺物流","o":"雷诺","p":"wangruoyu","i":"wr","a":"","j":"","x":"","s":"邮件归档"},{"n":"wei.yang","e":"wei.yang@minthgroup.com","d":"","o":"敏实","p":"weiyang","i":"wy","a":"","j":"","x":"","s":"邮件归档"},{"n":"wenya.huang","e":"wenya.huang@valeo.com","d":"","o":"法雷奥","p":"wenyahuang","i":"wh","a":"","j":"","x":"Wenya HUANG","s":"邮件归档"},{"n":"woshiteh","e":"woshiteh@gmail.com","d":"","o":"gmail.com","p":"woshiteh","i":"w","a":"","j":"","x":"","s":"邮件归档"},{"n":"wufan","e":"wufan@jsxinyun.com.cn","d":"","o":"jsxinyun.com.cn","p":"wufan","i":"w","a":"","j":"","x":"","s":"邮件归档"},{"n":"xingwei","e":"xingwei@slworld.com","d":"","o":"slworld.com","p":"xingwei","i":"x","a":"","j":"","x":"","s":"邮件归档"},{"n":"xu yuan","e":"xu_yuan@launchdesign.com.cn","d":"","o":"龙创","p":"xuyuan","i":"xy","a":"","j":"","x":"","s":"邮件归档"},{"n":"xu_feng","e":"xu_feng@launchdesign.com.cn","d":"","o":"龙创","p":"xufeng","i":"xf","a":"","j":"","x":"","s":"邮件归档"},{"n":"Yang Demos","e":"demos.yang-extern@renault.com","d":"","o":"雷诺","p":"yangdemos","i":"yd","a":"","j":"","x":"","s":"邮件归档"},{"n":"YANG Yuehao","e":"yuehao.yang@renault.com","d":"ACDC法规","o":"雷诺","p":"yangyuehao","i":"yy","a":"","j":"","x":"","s":"邮件归档"},{"n":"Yang Yueli","e":"yueli.yang@renault.com","d":"鑫蕴采购","o":"雷诺","p":"yangyueli","i":"yy","a":"","j":"","x":"","s":"邮件归档"},{"n":"yanpeng.yu-extern@renault.com","e":"yanpeng.yu-extern@renault.com","d":"ACDC采购","o":"雷诺","p":"yanpengyuexternrenaultcom","i":"yyerc","a":"","j":"","x":"Yu Yanpeng","s":"邮件归档"},{"n":"Yeom Jongchan","e":"jongchan.yeom@renault.com","d":"韩国总装","o":"雷诺","p":"yeomjongchan","i":"yj","a":"","j":"","x":"","s":"邮件归档"},{"n":"Yerin Kim","e":"kim.yerin@slworld.com","d":"","o":"slworld.com","p":"yerinkim","i":"yk","a":"","j":"","x":"","s":"邮件归档"},{"n":"Yoon Kyoungcheul","e":"kyoungcheul.yoon@renault.com","d":"RK SPL SQE","o":"雷诺","p":"yoonkyoungcheul","i":"yk","a":"","j":"","x":"","s":"邮件归档"},{"n":"Young Choi(Woonoung.Choi)","e":"woonoung.choi@amslighting.co.kr","d":"灯具供应商韩国AMS","o":"amslighting.co.kr","p":"youngchoiwoonoungchoi","i":"ycwc","a":"","j":"","x":"","s":"邮件归档"},{"n":"Youngjun Lee","e":"leeyoungjun@slworld.com","d":"","o":"slworld.com","p":"youngjunlee","i":"yl","a":"","j":"","x":"","s":"邮件归档"},{"n":"Yufeng.Guo3@geely.com","e":"yufeng.guo3@geely.com","d":"","o":"吉利","p":"yufengguogeelycom","i":"yggc","a":"","j":"","x":"","s":"邮件归档"},{"n":"ZHANG Leon","e":"leon.zhang@renault.com","d":"ACDC材料专家张亮","o":"雷诺","p":"zhangleon","i":"zl","a":"","j":"","x":"","s":"邮件归档"},{"n":"zhang_wei1","e":"zhang_wei1@launchdesign.com.cn","d":"","o":"龙创","p":"zhangwei","i":"zw","a":"","j":"","x":"","s":"邮件归档"},{"n":"ZHOU Bleakley","e":"bleakley.zhou@renault.com","d":"","o":"雷诺","p":"zhoubleakley","i":"zb","a":"","j":"","x":"","s":"邮件归档"},{"n":"ZHOU Joe 周炜","e":"joe.zhou@renault.com","d":"","o":"雷诺","p":"zhoujoezhouwei","i":"zjzw","a":"","j":"","x":"","s":"邮件归档"},{"n":"ziweic","e":"ziweic@hascovision.com","d":"","o":"HASCO","p":"ziweic","i":"z","a":"","j":"","x":"","s":"邮件归档"},{"n":"ZOU Ping","e":"ping.zou@renault.com","d":"ACDC EE Eng","o":"雷诺","p":"zouping","i":"zp","a":"","j":"","x":"","s":"邮件归档"}];
+
+const qEl = document.getElementById('q');
+const listEl = document.getElementById('list');
+const trayEl = document.getElementById('tray');
+const toastEl = document.getElementById('toast');
+const countEl = document.getElementById('count');
+
+const USAGE_KEY = 'contactpicker.usage.v1';
+let usage = {};
+try { usage = JSON.parse(localStorage.getItem(USAGE_KEY) || '{}') || {}; } catch (e) { usage = {}; }
+
+const low = (s) => (s || '').toLowerCase();
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const FIELDS = DATA.map((r) => ({
+  name: r.n,
+  email: r.e,
+  dept: r.d,
+  org: r.o,
+  py: r.p,
+  ini: r.i,
+  altPy: r.a || '',
+  altIni: r.j || '',
+  src: r.s,
+  _n: low(r.n),
+  _ns: low(r.n).replace(/[\s.·_'’\-()（）]/g, ''),
+  _p: low(r.p),
+  _i: low(r.i),
+  _ap: low(r.a),
+  _ai: low(r.j),
+  _e: low(r.e),
+  _el: low((r.e || '').split('@')[0]),
+  _x: low(r.x || ''),
+  _d: low((r.d || '') + ' ' + (r.o || '') + ' ' + (r.s || '')),
+}));
+
+/* ─────────── 搜索 ─────────── */
+function scoreTerm(t, r) {
+  if (r._e === t) return 1200;
+  if (r._el === t) return 1100;
+  if (r._n === t) return 1150;
+  if (r._n.startsWith(t)) return 1000;
+  if (r._ns.startsWith(t)) return 990;
+  if (r._p.startsWith(t)) return 940;
+  if (r._ap && r._ap.startsWith(t)) return 930;
+  if (r._i.startsWith(t)) return 910;
+  if (r._ai && r._ai.startsWith(t)) return 900;
+  if (r._n.includes(t)) return 800;
+  if (r._ns.includes(t)) return 790;
+  if (r._p.includes(t)) return 730;
+  if (r._ap && r._ap.includes(t)) return 720;
+  if (r._i.includes(t)) return 660;
+  if (r._ai && r._ai.includes(t)) return 650;
+  if (r._el.startsWith(t)) return 620;
+  if (r._x && r._x.includes(t)) return 600;
+  if (r._e.includes(t)) return 520;
+  if (r._d.startsWith(t)) return 460;
+  if (r._d.includes(t)) return 380;
+  return 0;
+}
+
+function usageBonus(r) {
+  const u = usage[r.email];
+  if (!u) return 0;
+  const freq = Math.min(u.c || 0, 20) * 6;
+  const ageDays = (Date.now() - (u.t || 0)) / 86400000;
+  const recent = ageDays < 30 ? (30 - ageDays) : 0;
+  return freq + recent;
+}
+
+function searchRows(query) {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    const used = FIELDS.filter((r) => usage[r.email]).sort((a, b) => usageBonus(b) - usageBonus(a)).slice(0, 14);
+    if (used.length) return { rows: used, mode: 'recent', total: used.length };
+    return { rows: FIELDS.slice(0, 14), mode: 'all', total: FIELDS.length };
+  }
+  const terms = q.split(/\s+/).filter(Boolean);
+  const hits = [];
+  for (const r of FIELDS) {
+    let sum = 0;
+    let ok = true;
+    for (const t of terms) {
+      const s = scoreTerm(t, r);
+      if (!s) { ok = false; break; }
+      sum += s;
+    }
+    if (!ok) continue;
+    hits.push([sum + usageBonus(r), r]);
+  }
+  hits.sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name, 'zh-Hans-CN'));
+  return { rows: hits.map((x) => x[1]), mode: 'search', total: hits.length };
+}
+
+/* ─────────── 渲染 ─────────── */
+let rows = [];
+let sel = 0;
+let tray = [];
+
+function hl(text, terms) {
+  if (!text) return '';
+  if (!terms || !terms.length) return esc(text);
+  const l = text.toLowerCase();
+  let at = -1, len = 0;
+  for (const t of terms) {
+    const i = l.indexOf(t);
+    if (i >= 0 && (at < 0 || i < at)) { at = i; len = t.length; }
+  }
+  if (at < 0) return esc(text);
+  return esc(text.slice(0, at)) + '<mark>' + esc(text.slice(at, at + len)) + '</mark>' + esc(text.slice(at + len));
+}
+
+function pyDisplay(r) {
+  if (!r.py) return '';
+  // 只在属于中文姓名时展示拼音，纯拉丁姓名不必重复
+  return /[\u3400-\u9fff]/.test(r.name) ? r.py : '';
+}
+
+function render() {
+  const raw = qEl.value;
+  const q = raw.trim().toLowerCase();
+  const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+  const res = searchRows(raw);
+  rows = res.rows;
+  if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
+
+  countEl.textContent = q ? res.total + ' 条' : '';
+
+  if (!rows.length) {
+    listEl.innerHTML = '<div class="empty">没有匹配的联系人<br><span style="color:#4d5464">试试拼音首字母（如 zft）或邮箱片段</span></div>';
+    return;
+  }
+
+  const MAX = 80;
+  const shown = rows.slice(0, MAX);
+  const head = q ? '' : '<div class="grouplabel">' + (res.mode === 'recent' ? '常用 / 最近' : '全部联系人') + '</div>';
+
+  listEl.innerHTML = head + shown.map((r, i) => {
+    const py = pyDisplay(r);
+    return '<div class="row' + (i === sel ? ' sel' : '') + '" data-i="' + i + '">'
+      + '<div><div class="name">' + hl(r.name, terms) + '</div>'
+      + (py ? '<div class="py">' + hl(py, terms) + '</div>' : '')
+      + '</div>'
+      + '<div><div class="mail">' + hl(r.email, terms) + '</div>'
+      + '<div class="sub"><span class="org">' + esc(r.org) + '</span>' + (r.dept ? hl(r.dept, terms) : '<span style="color:#4d5464">—</span>') + '</div></div>'
+      + '<div class="enter">⏎</div>'
+      + '</div>';
+  }).join('')
+  + (rows.length > MAX ? '<div class="more">还有 ' + (rows.length - MAX) + ' 条，继续输入以缩小范围</div>' : '');
+
+  const selEl = listEl.querySelector('.row.sel');
+  if (selEl) selEl.scrollIntoView({ block: 'nearest' });
+}
+
+function renderTray() {
+  if (!tray.length) {
+    trayEl.innerHTML = '<span class="hint">按 <kbd style="background:#1b2029;border:1px solid #262c38;border-radius:4px;padding:0 5px;font-size:10.5px">Tab</kbd> 把选中的人加入待发清单，可一次抄送多人</span>';
+    return;
+  }
+  trayEl.innerHTML = tray.map((t, i) =>
+    '<span class="chip"><b>' + esc(t.name) + '</b>' + esc(t.email)
+    + '<button data-t="' + i + '" title="移除">×</button></span>'
+  ).join('') + '<span class="hint">Ctrl+Enter 复制全部（用 ; 分隔）</span>';
+}
+
+/* ─────────── 动作 ─────────── */
+let toastTimer = 0;
+function toast(msg, ok) {
+  toastEl.textContent = msg;
+  toastEl.className = 'toast show' + (ok ? ' ok' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, 1700);
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) { /* 落到兜底 */ }
+  return fallbackCopy(text);
+}
+
+function recordUsage(email) {
+  const u = usage[email] || { c: 0, t: 0 };
+  u.c = (u.c || 0) + 1;
+  u.t = Date.now();
+  usage[email] = u;
+  try { localStorage.setItem(USAGE_KEY, JSON.stringify(usage)); } catch (e) { /* 无痕模式忽略 */ }
+}
+
+async function copyEmail(r) {
+  const ok = await copyText(r.email);
+  recordUsage(r.email);
+  toast(ok ? '已复制 ' + r.name + '  ' + r.email : '复制失败，请手动选中：' + r.email, ok);
+  qEl.select();
+}
+
+async function copyNamed(r) {
+  const txt = r.name + ' <' + r.email + '>';
+  const ok = await copyText(txt);
+  recordUsage(r.email);
+  toast(ok ? '已复制 ' + txt : '复制失败：' + txt, ok);
+  qEl.select();
+}
+
+async function copyTray() {
+  if (!tray.length) return;
+  const txt = tray.map((t) => t.email).join('; ');
+  const ok = await copyText(txt);
+  toast(ok ? '已复制 ' + tray.length + ' 位：' + txt : '复制失败', ok);
+  tray = [];
+  qEl.value = '';
+  renderTray();
+  render();
+  qEl.focus();
+}
+
+function addToTray(r) {
+  if (tray.some((t) => t.email === r.email)) { toast('已在待发清单里：' + r.name); return; }
+  tray.push({ name: r.name, email: r.email });
+  recordUsage(r.email);
+  renderTray();
+  qEl.value = '';
+  render();
+  toast('已加入待发：' + r.name);
+}
+
+function moveSel(d) {
+  if (!rows.length) return;
+  sel = Math.max(0, Math.min(rows.length - 1, sel + d));
+  render();
+}
+
+/* ─────────── 事件 ─────────── */
+qEl.addEventListener('input', () => { sel = 0; render(); });
+
+qEl.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); moveSel(1); return; }
+  if (e.key === 'ArrowUp') { e.preventDefault(); moveSel(-1); return; }
+  if (e.key === 'PageDown') { e.preventDefault(); moveSel(10); return; }
+  if (e.key === 'PageUp') { e.preventDefault(); moveSel(-10); return; }
+
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if ((e.ctrlKey || e.metaKey) && tray.length) { copyTray(); return; }
+    if (!rows.length) { if (tray.length) copyTray(); return; }
+    const r = rows[sel] || rows[0];
+    if (e.shiftKey) copyNamed(r); else copyEmail(r);
+    return;
+  }
+
+  if (e.key === 'Tab') {
+    if (rows.length) { e.preventDefault(); addToTray(rows[sel] || rows[0]); }
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (qEl.value) { qEl.value = ''; sel = 0; render(); }
+    else if (tray.length) { tray = []; renderTray(); }
+    return;
+  }
+
+  if (e.key === 'Backspace' && qEl.value === '' && tray.length) {
+    e.preventDefault();
+    tray.pop();
+    renderTray();
+    return;
+  }
+});
+
+listEl.addEventListener('mousedown', (e) => {
+  const row = e.target.closest('.row');
+  if (!row) return;
+  e.preventDefault();
+  const r = rows[Number(row.dataset.i)];
+  if (!r) return;
+  sel = Number(row.dataset.i);
+  if (e.shiftKey) copyNamed(r); else copyEmail(r);
+});
+
+listEl.addEventListener('mousemove', (e) => {
+  const row = e.target.closest('.row');
+  if (!row) return;
+  const i = Number(row.dataset.i);
+  if (i !== sel) { sel = i; render(); }
+});
+
+trayEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-t]');
+  if (!btn) return;
+  tray.splice(Number(btn.dataset.t), 1);
+  renderTray();
+  qEl.focus();
+});
+
+/* ─────────── 启动 ─────────── */
+qEl.focus();
+renderTray();
+render();
+</script>
+</body>
+</html>

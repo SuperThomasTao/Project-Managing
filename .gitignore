@@ -1,0 +1,32 @@
+# ===== 白名单模式：默认忽略根级所有，只跟踪下方指定目录 =====
+/*
+!/.gitignore
+!/.cursor/
+!/.vscode/
+!/blocking  CAITA/
+!/contact-picker/
+!/Harness AI/
+!/Mr.PM/
+!/Palette/
+
+# ===== 以下敏感/临时文件，即使在被跟踪目录内也不进入 Git =====
+.env
+.env.local
+Harness AI/config/apis.json
+Harness AI/config/mcp.json
+*.pyc
+__pycache__/
+*.log
+# 数据库/编辑器状态文件（可能含密钥等敏感数据）
+*.vscdb
+*.vscdb-shm
+*.vscdb-wal
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+.DS_Store
+Thumbs.db
+.cache/
+node_modules/

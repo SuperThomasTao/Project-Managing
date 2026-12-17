@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>调色板 - Catppuccin Latte</title>
+<style>
+*{box-sizing:border-box} body{font-family:Segoe UI,Microsoft YaHei,sans-serif;background:#f5f5f7;margin:0;padding:24px}
+h1{font-size:24px;margin:0 0 8px}
+.sub{color:#666;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px}
+.card{background:#fff;border-radius:12px;padding:14px;box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;position:relative}
+.card:active{transform:scale(.97)}
+.swatch{width:100%;height:110px;border-radius:8px;position:relative;overflow:hidden}
+.swatch::after{content:"";position:absolute;inset:0;background:var(--t);mix-blend-mode:difference;opacity:.06}
+.hex{font-family:Consolas,monospace;font-size:15px;font-weight:bold;margin:10px 0 4px;color:#111;user-select:all}
+.name{font-size:13px;color:#555;margin-bottom:2px}
+.key{font-size:11px;color:#999}
+.toast{position:fixed;left:50%;top:24px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:20px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+.copy-hint{position:absolute;top:6px;right:6px;font-size:11px;color:var(--t);opacity:0;transition:opacity .2s}
+.card:hover .copy-hint{opacity:1}
+.small-note{margin-top:24px;color:#666;font-size:13px;line-height:1.6}
+pre{background:#fff;padding:12px;border-radius:8px;overflow:auto;border:1px solid #e5e5e5;font-size:13px}
+</style>
+<h1>调色板：Catppuccin Latte</h1>
+<p class="sub">扩展：catppuccin.catppuccin-vsc-3.19.0-universal &nbsp;·&nbsp; 模式：vs &nbsp;·&nbsp; 点击任意色块复制 HEX</p>
+<div class="grid">
+
+            <div class="card" style="--c:#EFF1F5; --t:#0B0B0C">
+              <div class="swatch" style="background:#EFF1F5"></div>
+              <div class="hex">#EFF1F5</div>
+              <div class="name">画布（编辑器 / 终端背景）</div>
+              <div class="key">canvas · editor.background</div>
+            </div>
+            <div class="card" style="--c:#E6E9EF; --t:#0B0B0C">
+              <div class="swatch" style="background:#E6E9EF"></div>
+              <div class="hex">#E6E9EF</div>
+              <div class="name">外壳（侧边栏 / 活动栏背景）</div>
+              <div class="key">chrome-shell · sideBar.background</div>
+            </div>
+            <div class="card" style="--c:#EFF1F5; --t:#0B0B0C">
+              <div class="swatch" style="background:#EFF1F5"></div>
+              <div class="hex">#EFF1F5</div>
+              <div class="name">外壳表面（面板 / 顶栏）</div>
+              <div class="key">shell-surface · panel.background</div>
+            </div>
+            <div class="card" style="--c:#EFF1F5; --t:#0B0B0C">
+              <div class="swatch" style="background:#EFF1F5"></div>
+              <div class="hex">#EFF1F5</div>
+              <div class="name">浮层表面（下拉菜单 / 搜索 / 输入框背景）</div>
+              <div class="key">surface · menu.background</div>
+            </div>
+            <div class="card" style="--c:#E6E9EF; --t:#0B0B0C">
+              <div class="swatch" style="background:#E6E9EF"></div>
+              <div class="hex">#E6E9EF</div>
+              <div class="name">升起表面（悬停窗 / 通知 / 悬浮提示）</div>
+              <div class="key">surface-raised · editorHoverWidget.background</div>
+            </div>
+            <div class="card" style="--c:#CCD0DA; --t:#0B0B0C">
+              <div class="swatch" style="background:#CCD0DA"></div>
+              <div class="hex">#CCD0DA</div>
+              <div class="name">输入框背景</div>
+              <div class="key">input · input.background</div>
+            </div>
+            <div class="card" style="--c:#EFF1F5; --t:#0B0B0C">
+              <div class="swatch" style="background:#EFF1F5"></div>
+              <div class="hex">#EFF1F5</div>
+              <div class="name">标签页（激活）背景</div>
+              <div class="key">tab-active · tab.activeBackground</div>
+            </div>
+            <div class="card" style="--c:#E6E9EF; --t:#0B0B0C">
+              <div class="swatch" style="background:#E6E9EF"></div>
+              <div class="hex">#E6E9EF</div>
+              <div class="name">标签页（未激活）背景</div>
+              <div class="key">tab-inactive · tab.inactiveBackground</div>
+            </div>
+            <div class="card" style="--c:#4C4F69; --t:#FFFFFF">
+              <div class="swatch" style="background:#4C4F69"></div>
+              <div class="hex">#4C4F69</div>
+              <div class="name">主文字</div>
+              <div class="key">text-primary · foreground</div>
+            </div>
+            <div class="card" style="--c:#4C4F69; --t:#FFFFFF">
+              <div class="swatch" style="background:#4C4F69"></div>
+              <div class="hex">#4C4F69</div>
+              <div class="name">次要文字</div>
+              <div class="key">text-secondary · descriptionForeground</div>
+            </div>
+            <div class="card" style="--c:#6C6F85; --t:#FFFFFF">
+              <div class="swatch" style="background:#6C6F85"></div>
+              <div class="hex">#6C6F85</div>
+              <div class="name">淡文字</div>
+              <div class="key">text-muted · disabledForeground</div>
+            </div>
+            <div class="card" style="--c:#DCE0E8; --t:#0B0B0C">
+              <div class="swatch" style="background:#DCE0E8"></div>
+              <div class="hex">#DCE0E8</div>
+              <div class="name">强调色上的文字</div>
+              <div class="key">text-on-accent · button.foreground</div>
+            </div>
+            <div class="card" style="--c:#ACB0BE; --t:#FFFFFF">
+              <div class="swatch" style="background:#ACB0BE"></div>
+              <div class="hex">#ACB0BE</div>
+              <div class="name">边框 / 分割线</div>
+              <div class="key">border · panel.border</div>
+            </div>
+            <div class="card" style="--c:#EA76CB; --t:#FFFFFF">
+              <div class="swatch" style="background:#EA76CB"></div>
+              <div class="hex">#EA76CB</div>
+              <div class="name">聚焦边框</div>
+              <div class="key">focus-border · focusBorder</div>
+            </div>
+            <div class="card" style="--c:#ACB0BE; --t:#FFFFFF">
+              <div class="swatch" style="background:#ACB0BE"></div>
+              <div class="hex">#ACB0BE</div>
+              <div class="name">分隔条</div>
+              <div class="key">separator · menu.separatorBackground</div>
+            </div>
+            <div class="card" style="--c:#7C7F93; --t:#FFFFFF">
+              <div class="swatch" style="background:#7C7F93"></div>
+              <div class="hex">#7C7F93</div>
+              <div class="name">辅助线</div>
+              <div class="key">guide · tree.indentGuidesStroke</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">强调色（超链接 / 焦点 / 按钮）</div>
+              <div class="key">accent · textLink.foreground</div>
+            </div>
+            <div class="card" style="--c:#CCCFD7; --t:#0B0B0C">
+              <div class="swatch" style="background:#CCCFD7"></div>
+              <div class="hex">#CCCFD7</div>
+              <div class="name">选中块背景</div>
+              <div class="key">selection · editor.selectionBackground</div>
+            </div>
+            <div class="card" style="--c:#A9DAF0; --t:#0B0B0C">
+              <div class="swatch" style="background:#A9DAF0"></div>
+              <div class="hex">#A9DAF0</div>
+              <div class="name">高亮 / 搜索匹配背景</div>
+              <div class="key">highlight · editor.findMatchHighlightBackground</div>
+            </div>
+            <div class="card" style="--c:#DC8A78; --t:#FFFFFF">
+              <div class="swatch" style="background:#DC8A78"></div>
+              <div class="hex">#DC8A78</div>
+              <div class="name">光标颜色</div>
+              <div class="key">cursor · editorCursor.foreground</div>
+            </div>
+            <div class="card" style="--c:#D20F39; --t:#FFFFFF">
+              <div class="swatch" style="background:#D20F39"></div>
+              <div class="hex">#D20F39</div>
+              <div class="name">错误 / 删除</div>
+              <div class="key">error · errorForeground</div>
+            </div>
+            <div class="card" style="--c:#FE640B; --t:#FFFFFF">
+              <div class="swatch" style="background:#FE640B"></div>
+              <div class="hex">#FE640B</div>
+              <div class="name">警告</div>
+              <div class="key">warning · editorWarning.foreground</div>
+            </div>
+            <div class="card" style="--c:#40A02B; --t:#FFFFFF">
+              <div class="swatch" style="background:#40A02B"></div>
+              <div class="hex">#40A02B</div>
+              <div class="name">成功 / 新增</div>
+              <div class="key">success · terminal.ansiGreen</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">信息</div>
+              <div class="key">info · editorInfo.foreground</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">已修改</div>
+              <div class="key">changed · terminal.ansiBlue</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">图表色 1（蓝）</div>
+              <div class="key">chart-blue · charts.blue</div>
+            </div>
+            <div class="card" style="--c:#40A02B; --t:#FFFFFF">
+              <div class="swatch" style="background:#40A02B"></div>
+              <div class="hex">#40A02B</div>
+              <div class="name">图表色 2（绿）</div>
+              <div class="key">chart-green · charts.green</div>
+            </div>
+            <div class="card" style="--c:#DF8E1D; --t:#FFFFFF">
+              <div class="swatch" style="background:#DF8E1D"></div>
+              <div class="hex">#DF8E1D</div>
+              <div class="name">图表色 3（黄）</div>
+              <div class="key">chart-yellow · charts.yellow</div>
+            </div>
+            <div class="card" style="--c:#FE640B; --t:#FFFFFF">
+              <div class="swatch" style="background:#FE640B"></div>
+              <div class="hex">#FE640B</div>
+              <div class="name">图表色 4（橙）</div>
+              <div class="key">chart-orange · charts.orange</div>
+            </div>
+            <div class="card" style="--c:#D20F39; --t:#FFFFFF">
+              <div class="swatch" style="background:#D20F39"></div>
+              <div class="hex">#D20F39</div>
+              <div class="name">图表色 5（红）</div>
+              <div class="key">chart-red · charts.red</div>
+            </div>
+            <div class="card" style="--c:#8839EF; --t:#FFFFFF">
+              <div class="swatch" style="background:#8839EF"></div>
+              <div class="hex">#8839EF</div>
+              <div class="name">图表色 6（紫）</div>
+              <div class="key">chart-purple · charts.purple</div>
+            </div>
+            <div class="card" style="--c:#7C7F93; --t:#FFFFFF">
+              <div class="swatch" style="background:#7C7F93"></div>
+              <div class="hex">#7C7F93</div>
+              <div class="name">注释</div>
+              <div class="key">comment · comment</div>
+            </div>
+            <div class="card" style="--c:#40A02B; --t:#FFFFFF">
+              <div class="swatch" style="background:#40A02B"></div>
+              <div class="hex">#40A02B</div>
+              <div class="name">字符串</div>
+              <div class="key">string · string</div>
+            </div>
+            <div class="card" style="--c:#8839EF; --t:#FFFFFF">
+              <div class="swatch" style="background:#8839EF"></div>
+              <div class="hex">#8839EF</div>
+              <div class="name">关键字</div>
+              <div class="key">keyword · keyword</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">函数 / 方法</div>
+              <div class="key">function · entity.name.function</div>
+            </div>
+            <div class="card" style="--c:#DF8E1D; --t:#FFFFFF">
+              <div class="swatch" style="background:#DF8E1D"></div>
+              <div class="hex">#DF8E1D</div>
+              <div class="name">类型 / 类</div>
+              <div class="key">type · entity.name.type</div>
+            </div>
+            <div class="card" style="--c:#4C4F69; --t:#FFFFFF">
+              <div class="swatch" style="background:#4C4F69"></div>
+              <div class="hex">#4C4F69</div>
+              <div class="name">变量</div>
+              <div class="key">variable · variable.other.readwrite</div>
+            </div>
+            <div class="card" style="--c:#FE640B; --t:#FFFFFF">
+              <div class="swatch" style="background:#FE640B"></div>
+              <div class="hex">#FE640B</div>
+              <div class="name">数字 / 常量</div>
+              <div class="key">number · constant.numeric</div>
+            </div>
+            <div class="card" style="--c:#179299; --t:#FFFFFF">
+              <div class="swatch" style="background:#179299"></div>
+              <div class="hex">#179299</div>
+              <div class="name">运算符 / 标点</div>
+              <div class="key">operator · keyword.operator</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">标签</div>
+              <div class="key">tag · entity.name.tag</div>
+            </div>
+            <div class="card" style="--c:#DF8E1D; --t:#FFFFFF">
+              <div class="swatch" style="background:#DF8E1D"></div>
+              <div class="hex">#DF8E1D</div>
+              <div class="name">属性名</div>
+              <div class="key">attribute · entity.other.attribute-name</div>
+            </div>
+            <div class="card" style="--c:#DF8E1D; --t:#FFFFFF">
+              <div class="swatch" style="background:#DF8E1D"></div>
+              <div class="hex">#DF8E1D</div>
+              <div class="name">属性 / 键</div>
+              <div class="key">property · support.type</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">装饰器 / 参数</div>
+              <div class="key">decorator · entity.name.function</div>
+            </div>
+            <div class="card" style="--c:#5C5F77; --t:#FFFFFF">
+              <div class="swatch" style="background:#5C5F77"></div>
+              <div class="hex">#5C5F77</div>
+              <div class="name">黑</div>
+              <div class="key">terminal.ansiBlack · terminal.ansiBlack</div>
+            </div>
+            <div class="card" style="--c:#D20F39; --t:#FFFFFF">
+              <div class="swatch" style="background:#D20F39"></div>
+              <div class="hex">#D20F39</div>
+              <div class="name">红</div>
+              <div class="key">terminal.ansiRed · terminal.ansiRed</div>
+            </div>
+            <div class="card" style="--c:#40A02B; --t:#FFFFFF">
+              <div class="swatch" style="background:#40A02B"></div>
+              <div class="hex">#40A02B</div>
+              <div class="name">绿</div>
+              <div class="key">terminal.ansiGreen · terminal.ansiGreen</div>
+            </div>
+            <div class="card" style="--c:#DF8E1D; --t:#FFFFFF">
+              <div class="swatch" style="background:#DF8E1D"></div>
+              <div class="hex">#DF8E1D</div>
+              <div class="name">黄</div>
+              <div class="key">terminal.ansiYellow · terminal.ansiYellow</div>
+            </div>
+            <div class="card" style="--c:#1E66F5; --t:#FFFFFF">
+              <div class="swatch" style="background:#1E66F5"></div>
+              <div class="hex">#1E66F5</div>
+              <div class="name">蓝</div>
+              <div class="key">terminal.ansiBlue · terminal.ansiBlue</div>
+            </div>
+            <div class="card" style="--c:#EA76CB; --t:#FFFFFF">
+              <div class="swatch" style="background:#EA76CB"></div>
+              <div class="hex">#EA76CB</div>
+              <div class="name">品红</div>
+              <div class="key">terminal.ansiMagenta · terminal.ansiMagenta</div>
+            </div>
+            <div class="card" style="--c:#179299; --t:#FFFFFF">
+              <div class="swatch" style="background:#179299"></div>
+              <div class="hex">#179299</div>
+              <div class="name">青</div>
+              <div class="key">terminal.ansiCyan · terminal.ansiCyan</div>
+            </div>
+            <div class="card" style="--c:#ACB0BE; --t:#FFFFFF">
+              <div class="swatch" style="background:#ACB0BE"></div>
+              <div class="hex">#ACB0BE</div>
+              <div class="name">白</div>
+              <div class="key">terminal.ansiWhite · terminal.ansiWhite</div>
+            </div>
+            <div class="card" style="--c:#6C6F85; --t:#FFFFFF">
+              <div class="swatch" style="background:#6C6F85"></div>
+              <div class="hex">#6C6F85</div>
+              <div class="name">亮黑（灰）</div>
+              <div class="key">terminal.ansiBrightBlack · terminal.ansiBrightBlack</div>
+            </div>
+            <div class="card" style="--c:#DE293E; --t:#FFFFFF">
+              <div class="swatch" style="background:#DE293E"></div>
+              <div class="hex">#DE293E</div>
+              <div class="name">亮红</div>
+              <div class="key">terminal.ansiBrightRed · terminal.ansiBrightRed</div>
+            </div>
+            <div class="card" style="--c:#49AF3D; --t:#FFFFFF">
+              <div class="swatch" style="background:#49AF3D"></div>
+              <div class="hex">#49AF3D</div>
+              <div class="name">亮绿</div>
+              <div class="key">terminal.ansiBrightGreen · terminal.ansiBrightGreen</div>
+            </div>
+            <div class="card" style="--c:#EEA02D; --t:#FFFFFF">
+              <div class="swatch" style="background:#EEA02D"></div>
+              <div class="hex">#EEA02D</div>
+              <div class="name">亮黄</div>
+              <div class="key">terminal.ansiBrightYellow · terminal.ansiBrightYellow</div>
+            </div>
+            <div class="card" style="--c:#456EFF; --t:#FFFFFF">
+              <div class="swatch" style="background:#456EFF"></div>
+              <div class="hex">#456EFF</div>
+              <div class="name">亮蓝</div>
+              <div class="key">terminal.ansiBrightBlue · terminal.ansiBrightBlue</div>
+            </div>
+            <div class="card" style="--c:#FE85D8; --t:#FFFFFF">
+              <div class="swatch" style="background:#FE85D8"></div>
+              <div class="hex">#FE85D8</div>
+              <div class="name">亮品红</div>
+              <div class="key">terminal.ansiBrightMagenta · terminal.ansiBrightMagenta</div>
+            </div>
+            <div class="card" style="--c:#2D9FA8; --t:#FFFFFF">
+              <div class="swatch" style="background:#2D9FA8"></div>
+              <div class="hex">#2D9FA8</div>
+              <div class="name">亮青</div>
+              <div class="key">terminal.ansiBrightCyan · terminal.ansiBrightCyan</div>
+            </div>
+            <div class="card" style="--c:#BCC0CC; --t:#FFFFFF">
+              <div class="swatch" style="background:#BCC0CC"></div>
+              <div class="hex">#BCC0CC</div>
+              <div class="name">亮白</div>
+              <div class="key">terminal.ansiBrightWhite · terminal.ansiBrightWhite</div>
+            </div>
+</div>
+<p class="small-note">生成的 HEX 列表（可整体复制）：</p>
+<pre>        #EFF1F5
+        #E6E9EF
+        #CCD0DA
+        #4C4F69
+        #6C6F85
+        #DCE0E8
+        #ACB0BE
+        #EA76CB
+        #7C7F93
+        #1E66F5
+        #CCCFD7
+        #A9DAF0
+        #DC8A78
+        #D20F39
+        #FE640B
+        #40A02B
+        #DF8E1D
+        #8839EF
+        #179299
+        #5C5F77
+        #DE293E
+        #49AF3D
+        #EEA02D
+        #456EFF
+        #FE85D8
+        #2D9FA8
+        #BCC0CC
+</pre>
+<div class="toast" id="toast">已复制：<span id="toastHex"></span></div>
+<script>
+function showToast(hex){
+  const t=document.getElementById('toast');
+  document.getElementById('toastHex').textContent=hex;
+  t.style.opacity=1; clearTimeout(t._timer); t._timer=setTimeout(()=>t.style.opacity=0, 1200);
+}
+function fallbackCopy(text, hex){
+  const ta=document.createElement('textarea');
+  ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); showToast(hex); }catch(e){}
+  document.body.removeChild(ta);
+}
+function copyHex(hex){
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(hex).then(()=>showToast(hex), ()=>fallbackCopy(hex, hex));
+  } else {
+    fallbackCopy(hex, hex);
+  }
+}
+document.querySelectorAll('.card').forEach(card=>{
+  const hex = card.querySelector('.hex').textContent.trim();
+  card.addEventListener('click', ()=>copyHex(hex));
+});
+</script>
+</html>

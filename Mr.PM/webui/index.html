@@ -1,0 +1,1320 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mr.PM</title>
+<link rel="icon" type="image/png" href="/assets/logo-icon.png">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: { accent: { DEFAULT: '#4f46e5', soft: '#eef2ff' } },
+        fontFamily: {
+          sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI',
+                 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC',
+                 'Hiragino Sans GB', 'sans-serif'],
+          mono: ['Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Menlo', 'monospace'],
+        },
+      },
+    },
+  };
+</script>
+<style>
+  html, body { height: 100%; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #d8d8d4; border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background: #bdbdb8; background-clip: content-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  .chip { display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:999px;
+          font-size:11px; line-height:18px; border:1px solid #e4e4e0; color:#57534e; background:#fafaf9; white-space:nowrap; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:999px; margin-right:6px; vertical-align:middle; }
+  .md h1 { font-size:20px; font-weight:600; letter-spacing:-.01em; margin:4px 0 14px; }
+  .md h2 { font-size:15px; font-weight:600; margin:26px 0 10px; padding-bottom:6px; border-bottom:1px solid #ececea; }
+  .md h3 { font-size:13.5px; font-weight:600; margin:18px 0 8px; }
+  .md p  { font-size:13px; line-height:1.75; color:#44403c; margin:8px 0; }
+  .md ul { margin:8px 0 8px 18px; list-style:disc; font-size:13px; line-height:1.75; color:#44403c; }
+  .md li { margin:2px 0; }
+  .md code { font-family: var(--mono, monospace); font-size:12px; background:#f4f4f1;
+             border:1px solid #e8e8e4; padding:1px 5px; border-radius:4px; color:#3730a3; }
+  .md pre { background:#fbfbf9; border:1px solid #e8e8e4; border-radius:8px; padding:12px 14px;
+            overflow:auto; margin:10px 0; }
+  .md pre code { background:none; border:none; padding:0; color:#44403c; font-size:12px; line-height:1.6; }
+  .md table { width:100%; border-collapse:collapse; margin:12px 0; font-size:12.5px; }
+  .md th { text-align:left; font-weight:600; color:#57534e; background:#fafaf8;
+           border:1px solid #ececea; padding:6px 9px; }
+  .md td { border:1px solid #ececea; padding:6px 9px; color:#44403c; vertical-align:top; }
+  .md hr { border:none; border-top:1px solid #ececea; margin:22px 0; }
+  .md strong { font-weight:600; color:#292524; }
+  .fade-in { animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity:0; transform:translateY(-2px); } to { opacity:1; transform:none; } }
+</style>
+</head>
+<body class="font-sans bg-[#fbfbfa] text-stone-800 antialiased">
+
+<div class="h-full flex flex-col">
+
+  <!-- 顶栏 -->
+  <header class="h-14 shrink-0 border-b border-stone-200/80 bg-white/85 backdrop-blur flex items-center px-5 gap-5 whitespace-nowrap overflow-hidden">
+    <div class="flex items-center gap-2.5 select-none shrink-0">
+      <img src="/assets/logo-wordmark.png" alt="Mr.PM" class="h-8 w-auto object-contain" fetchpriority="high">
+      <span class="sr-only">Mr.PM</span>
+      <span class="chip">原型</span>
+    </div>
+    <nav id="nav" class="flex items-center gap-1 shrink-0"></nav>
+    <div class="flex-1"></div>
+    <div id="rootchip" class="hidden md:flex items-center gap-2 text-[12px] text-stone-500 font-mono
+                              bg-stone-50 border border-stone-200 rounded-md px-2.5 py-1 max-w-[380px] truncate"></div>
+    <button id="refresh" class="text-[12px] px-2.5 py-1.5 rounded-md border border-stone-200 bg-white
+                               hover:bg-stone-50 active:bg-stone-100 transition">刷新</button>
+  </header>
+
+  <!-- 主体 -->
+  <main id="view" class="flex-1 overflow-hidden"></main>
+</div>
+
+<div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2"></div>
+
+<script>
+"use strict";
+
+/* ============================ 小工具 ============================ */
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                                   .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const fmtBytes = (n) => {
+  if (!n && n !== 0) return "—";
+  if (n < 1024) return n + " B";
+  const u = ["KB", "MB", "GB", "TB"]; let v = n / 1024, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + " " + u[i];
+};
+const shortPath = (p) => (p || "").split("\\").slice(-2).join("\\");
+const stamp = (s) => s ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)} ${s.slice(9, 11)}:${s.slice(11, 13)}` : "";
+
+function toast(msg, kind = "info") {
+  const box = document.createElement("div");
+  const tone = kind === "error"
+    ? "bg-red-50 border-red-200 text-red-800"
+    : kind === "ok" ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-white border-stone-200 text-stone-700";
+  box.className = `fade-in text-[12.5px] px-3.5 py-2 rounded-lg border shadow-sm ${tone}`;
+  box.textContent = msg;
+  $("#toast").appendChild(box);
+  setTimeout(() => { box.style.opacity = "0"; box.style.transition = "opacity .3s"; }, 2600);
+  setTimeout(() => box.remove(), 3000);
+}
+
+async function api(path) {
+  const r = await fetch(path, { headers: { Accept: "application/json" } });
+  const data = await r.json().catch(() => ({ error: "响应不是 JSON" }));
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+
+/* ============================ 演示数据 ============================ */
+const DEMO_PROJECTS = [
+  { name: "Job\\LD_RG4F1", path: "D:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+    files: 961, bytes: 41670280, kind: "py+venv", has_venv: true, has_git: false, mtime: 0 },
+  { name: "Project Managing", path: "D:\\My File\\Cursor Project\\Project Managing",
+    files: 315, bytes: 8300000, kind: "py", has_venv: false, has_git: false, mtime: 0 },
+  { name: "VALIDATION", path: "D:\\My File\\Cursor Project\\VALIDATION",
+    files: 12, bytes: 94000, kind: "—", has_venv: false, has_git: false, mtime: 0 },
+  { name: "wsB", path: "D:\\My File\\Cursor Project\\wsB",
+    files: 3, bytes: 620000, kind: "—", has_venv: false, has_git: false, mtime: 0 },
+];
+const DEMO_RESIDUE = {
+  project: "D:\\My File\\Cursor Project\\VALIDATION",
+  exists: true,
+  folder: { files: 12, bytes: 94000 },
+  workspaces: [{ hash: "05fa8f4178a647da549050c51caa2b31", files: 41, bytes: 335000 }],
+  conversations: [{ id: "7a6a3790-...", title: "Chatbot name inquiry", bubbles: 5 }],
+  db_counts: { cursorDiskKV: 11, ItemTable: 0, search: 1 },
+  disk: [
+    { kind: "dir", path: "...\\workspaceStorage\\05fa8f4178a647da…", files: 41, bytes: 335000,
+      why: "workspaceStorage（工作区 05fa8f4178a6…）" },
+    { kind: "dir", path: "...\\.cursor\\projects\\d-My-File-Cursor-Project-VALIDATION",
+      files: 132, bytes: 492000, why: "Cursor 的对话记录/画布缓存（按路径 slug 归档）" },
+  ],
+  shared: [{ where: "ItemTable: workspaceMetadata.entries", matched: ["05fa8f41…"],
+             note: "这条键里混着多个项目的记录，删它会影响别的项目" }],
+  warnings: [],
+};
+const DEMO_REPORT = `# 引用失效扫描 — scan-20261108-075841
+
+- 扫描根：\`D:\\My File\\Cursor Project\`
+- 旧地址 2 个：\`D:\\My File\\Cursor\`、\`D:\\My File\\Cursor Project\\Cursor\`
+- 命中：110 处（列出 11 处；文档命中 99 处见附录），涉及 20 个文件
+
+## 汇总
+
+| 维度 | 结果 |
+|---|---|
+| 分层 | 项目内文件 3 处　**Python 环境 8 处** |
+| 后果 | Python 起不来 4　pip 等工具不可用 3　无运行影响 4 |
+| 归属 | 本清单 3 处　环境配置功能 8 处 |
+
+## A. 项目内文件失效（本清单负责）
+
+### F-001 [低] note · 我要做什么.txt:21
+- 旧 \`D:\\My File\\Cursor\`
+- 新 \`D:\\My File\\Cursor Project\\Job\\LD_RG4F1\`
+- 后果：无运行影响 —— 这是一条笔记，把旧项目当话题提到
+
+## B. Python 环境失效（归属「语言环境配置」功能，本清单仅登记）
+
+### F-002 [高] venv-activate-script · .venv/Scripts/activate:12
+- 旧 \`D:\\My File\\Cursor\\.venv\`
+- 新 \`D:\\My File\\Cursor Project\\Job\\LD_RG4F1\\.venv\`
+- 后果：Python 起不来 —— 激活脚本里的 VIRTUAL_ENV 指空
+
+## 附录：文档命中（99 处，折叠）
+
+\`\`\`
+42  Project Managing/docs/chats/Cursor/2026-11-04-Python-environment-check.md
+14  Job/LD_RG4F1/MD/...
+\`\`\`
+
+## 验证方式
+
+修完后重新运行，应 0 命中：
+
+\`\`\`bash
+python Mr.PM\\mrpm.py scan --old "D:\\My File\\Cursor" --new "D:\\My File\\Cursor Project\\Job\\LD_RG4F1"
+\`\`\`
+`;
+
+/* ============================ 状态 ============================ */
+const state = {
+  view: "projects",
+  demo: false,
+  root: "",
+  projects: [],
+  query: "",
+  expanded: null,
+  residue: {},        // path -> {loading|plan|error}
+  reports: [],
+  reportName: null,
+  reportMd: "",
+  checked: new Set(),
+  wizard: {
+    op: "rename",     // rename | move | merge
+    src: "",
+    newName: "",
+    dstParent: "",
+    mergeMode: "into",
+    mergeSrcs: [],
+    mergeDst: "",
+    onConflict: "abort",
+    step: 1,
+    plan: null,
+    planError: null,
+    planDetail: null,
+    planLoading: false,
+    scan: null,
+    scanLoading: false,
+    scanError: null,
+    applyLoading: false,
+    applyError: null,
+    applied: null,
+    reportName: "",
+    reportMd: "",
+  },
+};
+
+/* ============================ 渲染：外框 ============================ */
+function renderNav() {
+  const tabs = [
+    { id: "projects", label: "项目库" },
+    { id: "ops", label: "操作向导" },
+    { id: "reports", label: "报告中心" },
+  ];
+  $("#nav").innerHTML = tabs.map((t) => {
+    const on = state.view === t.id;
+    return `<button data-nav="${t.id}" class="text-[13px] px-3 py-1.5 rounded-md transition
+      ${on ? "bg-stone-100 text-stone-900 font-medium" : "text-stone-500 hover:text-stone-800 hover:bg-stone-50"}">${t.label}</button>`;
+  }).join("");
+  $("#rootchip").textContent = state.root ? state.root : "";
+  $("#rootchip").classList.toggle("hidden", !state.root);
+}
+
+function render() {
+  renderNav();
+  $("#view").innerHTML = state.view === "projects" ? projectsView()
+    : state.view === "ops" ? opsView()
+    : reportsView();
+  if (state.view === "projects") {
+    const el = $("#search");
+    if (el) el.value = state.query;
+  } else if (state.view === "reports") {
+    $("#md") && ($("#md").innerHTML = renderMd(state.reportMd || "（暂无报告）"));
+  }
+}
+
+/* ============================ 视图：项目库 ============================ */
+function healthOf(p) {
+  if (!p.exists && p.exists !== undefined) return { cls: "bg-red-500", label: "文件夹缺失", tone: "text-red-600" };
+  if (p.has_venv) return { cls: "bg-amber-400", label: "venv 待体检", tone: "text-amber-600" };
+  return { cls: "bg-emerald-500", label: "未见异常", tone: "text-emerald-600" };
+}
+
+function projectsView() {
+  const q = state.query.trim().toLowerCase();
+  const list = state.projects.filter((p) =>
+    !q || p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q));
+  const totalBytes = state.projects.reduce((a, p) => a + (p.bytes || 0), 0);
+  const venvCount = state.projects.filter((p) => p.has_venv).length;
+
+  return `
+  <section class="h-full overflow-auto">
+    <div class="max-w-[1240px] mx-auto px-6 py-6">
+
+      <div class="flex items-end justify-between gap-6 mb-5">
+        <div>
+          <h1 class="text-[19px] font-semibold tracking-tight">项目库</h1>
+          <p class="text-[12.5px] text-stone-500 mt-1">
+            受管目录下共 <span class="font-medium text-stone-700">${state.projects.length}</span> 个项目，
+            合计 <span class="font-medium text-stone-700">${fmtBytes(totalBytes)}</span>
+            ${venvCount ? `，其中 ${venvCount} 个带 venv` : ""}
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="relative">
+            <input id="search" placeholder="搜索名称或路径"
+                   class="w-[230px] text-[12.5px] pl-8 pr-3 py-1.5 rounded-md border border-stone-200 bg-white
+                          placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent/40">
+            <svg class="absolute left-2.5 top-2 w-3.5 h-3.5 text-stone-400" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.45 4.39l3.08 3.08a1 1 0 01-1.42 1.42l-3.08-3.08A7 7 0 012 9z" clip-rule="evenodd"/>
+            </svg>
+          </div>
+          <button id="scanall" class="text-[12.5px] px-3 py-1.5 rounded-md bg-stone-900 text-white
+                                       hover:bg-stone-800 transition">扫描全部</button>
+        </div>
+      </div>
+
+      ${state.demo ? `
+      <div class="mb-4 text-[12.5px] px-3.5 py-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800">
+        <span class="font-medium">演示模式</span> —— 没连上本地服务，下面是你看到的假数据。
+        在终端跑 <code class="font-mono bg-white/70 border border-amber-200 rounded px-1">python Mr.PM\\mrpm.py serve</code>
+        后刷新即可看到真项目。
+      </div>` : ""}
+
+      <div class="bg-white border border-stone-200 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,.04)]">
+        <table class="w-full text-[12.5px]">
+          <thead class="bg-stone-50/90 text-stone-500">
+            <tr class="text-[11px] uppercase tracking-wider">
+              <th class="w-10 py-2.5"></th>
+              <th class="text-left font-medium py-2.5">项目</th>
+              <th class="text-left font-medium py-2.5 w-[110px]">类型</th>
+              <th class="text-left font-medium py-2.5">路径</th>
+              <th class="text-right font-medium py-2.5 w-[90px]">大小</th>
+              <th class="text-left font-medium py-2.5 w-[140px]">健康</th>
+              <th class="w-[110px]"></th>
+            </tr>
+          </thead>
+          <tbody id="rows">${list.map(rowHtml).join("") || emptyRow()}</tbody>
+        </table>
+      </div>
+
+      <div class="mt-3 flex items-center justify-between text-[12px] text-stone-500">
+        <div>${state.checked.size ? `已选 ${state.checked.size} 项` : `显示 ${list.length} / ${state.projects.length}`}</div>
+        <div class="text-stone-400">点任意一行展开详情 · 危险操作（移动 / 合并 / 删除）在下一批接入</div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function emptyRow() {
+  return `<tr><td colspan="7" class="py-12 text-center text-stone-400 text-[12.5px]">
+    没有匹配的项目</td></tr>`;
+}
+
+function rowHtml(p) {
+  const open = state.expanded === p.path;
+  const h = healthOf(p);
+  const checked = state.checked.has(p.path);
+  return `
+  <tr data-row="${esc(p.path)}" role="button" tabindex="0" aria-expanded="${open ? "true" : "false"}"
+      class="border-t border-stone-100 cursor-pointer transition
+      ${open ? "bg-stone-50/80" : "hover:bg-stone-50/60"}">
+    <td class="pl-4 pr-0 py-2.5" onclick="event.stopPropagation()">
+      <input type="checkbox" data-check="${esc(p.path)}" ${checked ? "checked" : ""}
+             class="w-3.5 h-3.5 rounded border-stone-300 text-accent focus:ring-accent/30 cursor-pointer">
+    </td>
+    <td class="py-2.5 pr-4">
+      <div class="flex items-center gap-2">
+        <span class="font-medium text-stone-800">${esc(p.name)}</span>
+        ${p.has_git ? '<span class="chip">git</span>' : ""}
+      </div>
+    </td>
+    <td class="py-2.5 pr-4"><span class="chip font-mono">${esc(p.kind)}</span></td>
+    <td class="py-2.5 pr-4 text-stone-500 font-mono text-[11.5px] truncate max-w-[280px]" title="${esc(p.path)}">
+      ${esc(shortPath(p.path))}</td>
+    <td class="py-2.5 pr-4 text-right tabular-nums text-stone-600">${fmtBytes(p.bytes)}</td>
+    <td class="py-2.5 pr-4"><span class="dot ${h.cls}"></span><span class="${h.tone}">${h.label}</span></td>
+    <td class="py-2.5 pr-4 text-right">
+      <button data-act="residue" data-path="${esc(p.path)}"
+              class="text-[11.5px] px-2 py-1 rounded border border-stone-200 bg-white
+                     hover:bg-stone-50 hover:border-stone-300 transition">残留清点</button>
+    </td>
+  </tr>
+  ${open ? `<tr class="border-t border-stone-100 bg-stone-50/40"><td colspan="7" class="p-0">${detailHtml(p)}</td></tr>` : ""}`;
+}
+
+function detailHtml(p) {
+  const r = state.residue[p.path];
+  return `
+  <div class="px-5 py-4 fade-in">
+    <div class="grid grid-cols-4 gap-3 mb-4">
+      ${statBox("文件数", p.files ?? "—")}
+      ${statBox("占用", fmtBytes(p.bytes))}
+      ${statBox("venv", p.has_venv ? "有" : "无")}
+      ${statBox("git", p.has_git ? "有" : "无")}
+    </div>
+    <div class="flex items-center gap-2 mb-3">
+      <span class="text-[11px] uppercase tracking-wider text-stone-400">完整路径</span>
+      <code class="font-mono text-[11.5px] text-stone-600 bg-white border border-stone-200 rounded px-2 py-1">${esc(p.path)}</code>
+      <button data-act="copy" data-copy="${esc(p.path)}"
+              class="text-[11.5px] text-stone-500 hover:text-stone-800">复制</button>
+    </div>
+
+    <div class="flex items-center gap-2 mb-3">
+      <button data-act="residue" data-path="${esc(p.path)}"
+              class="text-[12px] px-3 py-1.5 rounded-md bg-stone-900 text-white hover:bg-stone-800 transition">残留清点</button>
+      <button data-act="open-op" data-op="move" data-path="${esc(p.path)}"
+              class="text-[12px] px-3 py-1.5 rounded-md border border-stone-200 bg-white hover:bg-stone-50 transition">移动 / 改名</button>
+      <button data-act="open-op" data-op="merge" data-path="${esc(p.path)}"
+              class="text-[12px] px-3 py-1.5 rounded-md border border-stone-200 bg-white hover:bg-stone-50 transition">合并</button>
+      ${stubBtn("删除", true)}
+    </div>
+
+    ${residueHtml(p, r)}
+  </div>`;
+}
+
+function statBox(label, value) {
+  return `<div class="bg-white border border-stone-200 rounded-lg px-3 py-2">
+    <div class="text-[10.5px] uppercase tracking-wider text-stone-400">${label}</div>
+    <div class="text-[14px] font-medium text-stone-800 mt-0.5 tabular-nums">${esc(value)}</div>
+  </div>`;
+}
+
+function stubBtn(label, danger) {
+  return `<span title="下一批接入（批次 3）"
+    class="text-[12px] px-3 py-1.5 rounded-md border cursor-not-allowed select-none
+    ${danger ? "border-red-200 text-red-300 bg-red-50/40" : "border-stone-200 text-stone-300 bg-stone-50/60"}">
+    ${label}</span>`;
+}
+
+function residueHtml(p, r) {
+  if (!r) return "";
+  if (r.loading) {
+    return `<div class="text-[12px] text-stone-500 border border-stone-200 bg-white rounded-lg px-3 py-3">
+      正在清点 Cursor 里的残留…（首次要读数据库，几秒钟）</div>`;
+  }
+  if (r.error) {
+    return `<div class="text-[12px] text-red-700 border border-red-200 bg-red-50 rounded-lg px-3 py-3">
+      清点失败：${esc(r.error)}</div>`;
+  }
+  const plan = r.plan;
+  const diskBytes = (plan.disk || []).reduce((a, d) => a + (d.bytes || 0), 0);
+  const convs = plan.conversations || [];
+  return `
+  <div class="border border-stone-200 bg-white rounded-lg overflow-hidden">
+    <div class="px-3.5 py-2.5 border-b border-stone-100 flex items-center gap-4 flex-wrap">
+      <span class="text-[12px] font-medium text-stone-700">Cursor 里的残留</span>
+      <span class="text-[11.5px] text-stone-500">
+        磁盘 ${plan.disk.length} 处 / ${fmtBytes(diskBytes)} ·
+        数据库 ${plan.db_counts.cursorDiskKV} 键 ·
+        对话 ${convs.length} 条 ·
+        搜索索引 ${plan.db_counts.search} 条
+      </span>
+    </div>
+
+    ${(plan.warnings || []).length ? `
+      <div class="px-3.5 py-2 bg-amber-50/70 border-b border-amber-100 text-[11.5px] text-amber-800">
+        ${plan.warnings.map(esc).join("<br>")}
+      </div>` : ""}
+
+    <table class="w-full text-[11.5px]">
+      <tbody>
+      ${(plan.disk || []).map((d) => `
+        <tr class="border-b border-stone-50 last:border-0">
+          <td class="pl-3.5 pr-2 py-1.5 text-stone-400 font-mono w-8">${d.kind === "dir" ? "▣" : "▤"}</td>
+          <td class="py-1.5 pr-3 font-mono text-stone-600 truncate max-w-[420px]" title="${esc(d.path)}">${esc(d.path)}</td>
+          <td class="py-1.5 pr-3 text-stone-500">${esc(d.why)}</td>
+          <td class="py-1.5 pr-3.5 text-right text-stone-500 tabular-nums whitespace-nowrap">${fmtBytes(d.bytes)}</td>
+        </tr>`).join("")}
+      ${convs.map((c) => `
+        <tr class="border-b border-stone-50 last:border-0">
+          <td class="pl-3.5 pr-2 py-1.5 text-stone-400 font-mono">◎</td>
+          <td class="py-1.5 pr-3 font-mono text-stone-600 truncate">${esc(String(c.id).slice(0, 8))}…</td>
+          <td class="py-1.5 pr-3 text-stone-500">对话 · ${esc(c.title || "（无标题）")}</td>
+          <td class="py-1.5 pr-3.5 text-right text-stone-500 whitespace-nowrap">${c.bubbles || 0} 条消息</td>
+        </tr>`).join("")}
+      </tbody>
+    </table>
+
+    ${(plan.shared || []).length ? `
+      <div class="px-3.5 py-2.5 bg-red-50/60 border-t border-red-100">
+        <div class="text-[11.5px] font-medium text-red-800 mb-1">共享键 —— 只报不删（删了会影响别的项目）</div>
+        ${plan.shared.map((s) => `<div class="text-[11.5px] text-red-700 font-mono">${esc(s.where)}</div>
+          <div class="text-[11px] text-red-600/80 mb-1">${esc(s.note || "")}</div>`).join("")}
+      </div>` : ""}
+  </div>`;
+}
+
+/* ============================ 视图：操作向导 ============================ */
+const OP_META = {
+  rename: { label: "改名", hint: "同一个上级目录下换名字" },
+  move: { label: "移动", hint: "换上级目录，名字不变" },
+  merge: { label: "合并", hint: "目录合并 / 归并容器" },
+};
+const INPUT_CLS = "w-full text-[12.5px] px-3 py-2 rounded-md border border-stone-200 bg-white " +
+  "placeholder:text-stone-300 focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent/40";
+
+function apiPost(path, body) {
+  return fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+  }).then(async (r) => {
+    const data = await r.json().catch(() => ({ error: "响应不是 JSON" }));
+    if (!r.ok) {
+      const err = new Error(data.error || ("HTTP " + r.status));
+      err.detail = data.detail;
+      throw err;
+    }
+    return data;
+  });
+}
+
+function joinPath(dir, name) {
+  if (!dir) return name;
+  const sep = dir.includes("/") && !dir.includes("\\") ? "/" : "\\";
+  return String(dir).replace(/[\\/]+$/, "") + sep + name;
+}
+function parentOf(p) {
+  const parts = String(p || "").split(/[\\/]/);
+  parts.pop();
+  return parts.join("\\");
+}
+function baseOf(p) {
+  const parts = String(p || "").split(/[\\/]/);
+  return parts[parts.length - 1] || "";
+}
+function targetPath(w) {
+  if (w.op === "rename") return w.src && w.newName.trim() ? joinPath(parentOf(w.src), w.newName.trim()) : "";
+  if (w.op === "move") return w.src && w.dstParent.trim() ? joinPath(w.dstParent.trim(), baseOf(w.src)) : "";
+  return w.mergeDst.trim();
+}
+
+function seg(name, value, options) {
+  return `<div class="inline-flex bg-stone-100 rounded-lg p-0.5 whitespace-nowrap">` +
+    options.map((o) => {
+      const on = value === o.id;
+      return `<button data-seg="${name}" data-val="${o.id}"
+        class="text-[12px] px-3 py-1 rounded-md transition ${on
+          ? "bg-white text-stone-900 shadow-sm font-medium"
+          : "text-stone-500 hover:text-stone-800"}">${o.label}</button>`;
+    }).join("") + `</div>`;
+}
+
+function field(label, inner, hint) {
+  return `<label class="block">
+    <span class="text-[11px] uppercase tracking-wider text-stone-400">${label}</span>
+    <div class="mt-1">${inner}</div>
+    ${hint ? `<div class="text-[11.5px] text-stone-400 mt-1 leading-relaxed">${hint}</div>` : ""}
+  </label>`;
+}
+
+function stepper(w) {
+  const items = [[1, "① 参数"], [2, "② 计划预览"], [3, "③ 执行"]];
+  return `<div class="flex items-center gap-1.5 text-[11.5px] whitespace-nowrap">` +
+    items.map(([n, label]) => {
+      const cls = w.step === n ? "bg-stone-900 text-white"
+        : w.step > n ? "bg-stone-100 text-stone-600" : "text-stone-300";
+      return `<span class="px-2.5 py-1 rounded-md ${cls}">${label}</span>`;
+    }).join(`<span class="text-stone-300">→</span>`) + `</div>`;
+}
+
+function opsView() {
+  const w = state.wizard;
+  return `
+  <section class="h-full overflow-auto">
+    <div class="max-w-[1120px] mx-auto px-6 py-6">
+      <div class="flex items-start justify-between gap-6 mb-5">
+        <div>
+          <h1 class="text-[19px] font-semibold tracking-tight">操作向导</h1>
+          <p class="text-[12.5px] text-stone-500 mt-1 leading-relaxed">
+            所有破坏性操作都走「先出计划 → 人确认 → 才动刀」。
+            执行时会用 sha256 指纹校验内容，报告自动落到 reports/。
+          </p>
+        </div>
+        ${stepper(w)}
+      </div>
+      ${state.demo ? `
+      <div class="mb-4 text-[12.5px] px-3.5 py-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800">
+        演示模式：没连上本地服务，这里出不了真计划。
+        先跑 <code class="font-mono bg-white/70 border border-amber-200 rounded px-1">python Mr.PM\\mrpm.py serve</code>
+      </div>` : ""}
+      ${w.step === 1 ? opsStep1(w) : opsStep2(w)}
+    </div>
+  </section>`;
+}
+
+function opsStep1(w) {
+  const target = targetPath(w);
+  return `
+  <div class="bg-white border border-stone-200 rounded-xl shadow-[0_1px_2px_rgba(16,24,40,.04)] overflow-hidden">
+    <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between gap-4 flex-wrap">
+      ${seg("op", w.op, [{ id: "rename", label: "改名" }, { id: "move", label: "移动" }, { id: "merge", label: "合并" }])}
+      <span class="text-[11.5px] text-stone-400">${esc(OP_META[w.op].hint)}</span>
+    </div>
+
+    <div class="px-5 py-5 grid gap-4">
+      ${w.op === "merge" ? mergeFields(w) : singleProjectFields(w)}
+      <div class="text-[12px] bg-stone-50 border border-stone-200 rounded-lg px-3 py-2.5 flex items-baseline gap-2 overflow-hidden">
+        <span class="text-[11px] uppercase tracking-wider text-stone-400 shrink-0">目标</span>
+        <code id="targetPreview" class="font-mono text-[11.5px] text-stone-700 truncate">${target ? esc(target) : "（还没填完）"}</code>
+      </div>
+    </div>
+
+    <div class="px-5 py-3.5 border-t border-stone-100 bg-stone-50/60 flex items-center justify-between gap-4">
+      <span class="text-[11.5px] text-stone-400">出计划是只读的：一个文件都不会动</span>
+      <button data-act="plan"
+        class="text-[12.5px] px-3.5 py-1.5 rounded-md bg-stone-900 text-white hover:bg-stone-800 transition
+        ${target ? "" : "opacity-40 cursor-not-allowed"}">生成计划 →</button>
+    </div>
+  </div>`;
+}
+
+function singleProjectFields(w) {
+  const srcSel = field("项目",
+    `<select data-field="src" class="${INPUT_CLS} font-mono text-[12px]">
+       <option value="">选一个项目</option>
+       ${state.projects.map((p) => `<option value="${esc(p.path)}" ${p.path === w.src ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+     </select>`,
+    w.src ? `当前：<span class="font-mono">${esc(w.src)}</span>` : "");
+  if (w.op === "rename") {
+    return srcSel + field("新名字",
+      `<input data-field="newName" value="${esc(w.newName)}" placeholder="比如 LD_RG4F1" class="${INPUT_CLS} font-mono">`,
+      "只改最后一段；上级目录不变");
+  }
+  return srcSel + field("目标上级目录",
+    `<input data-field="dstParent" value="${esc(w.dstParent)}" placeholder="D:\\My File\\Cursor Project\\Job" class="${INPUT_CLS} font-mono">`,
+    "名字保持不变，只换放在哪个目录下");
+}
+
+function mergeFields(w) {
+  const list = state.projects.map((p) => {
+    const on = w.mergeSrcs.includes(p.path);
+    return `<label class="flex items-center gap-2 text-[12.5px] px-2.5 py-1.5 cursor-pointer hover:bg-stone-50">
+      <input type="checkbox" data-merge-src="${esc(p.path)}" ${on ? "checked" : ""}
+             class="w-3.5 h-3.5 rounded border-stone-300 text-accent focus:ring-accent/30">
+      <span class="text-stone-800">${esc(p.name)}</span>
+      <span class="text-stone-400 font-mono text-[11px] ml-auto">${fmtBytes(p.bytes)}</span>
+    </label>`;
+  }).join("");
+  return `
+  ${field("合并方式",
+    seg("mergeMode", w.mergeMode, [{ id: "into", label: "目录合并 into" }, { id: "container", label: "归并容器 container" }]),
+    w.mergeMode === "into"
+      ? "把源的内容并进一个已存在的目录；碰到同名不同内容就整单停下"
+      : "把源整个搬进一个新容器目录下（其实就是两次移动）")}
+  ${field("源（可多选）",
+    `<div class="border border-stone-200 rounded-md divide-y divide-stone-50 max-h-[220px] overflow-auto">
+       ${list || `<div class="px-3 py-2 text-[12px] text-stone-400">没有项目</div>`}
+     </div>`,
+    "被合并的项目内容会搬走；源目录本身留下（空壳由你决定删不删）")}
+  ${field("目标目录",
+    `<input data-field="mergeDst" value="${esc(w.mergeDst)}" placeholder="D:\\My File\\Cursor Project\\VALIDATION" class="${INPUT_CLS} font-mono">`,
+    w.mergeMode === "into" ? "目标必须已经存在" : "目标不存在会被创建")}`;
+}
+
+/* ---------- 第 2 步：计划预览 ---------- */
+function opsStep2(w) {
+  if (w.planLoading) {
+    return `<div class="border border-stone-200 bg-white rounded-xl px-5 py-10 text-center">
+      <div class="text-[13px] text-stone-600">正在让引擎出计划…</div>
+      <div class="text-[11.5px] text-stone-400 mt-1.5">移动要算体积，之后还会扫一遍项目内部的旧路径</div>
+    </div>`;
+  }
+  if (w.planError) {
+    return `
+    <div class="border border-red-200 bg-red-50/70 rounded-xl p-5">
+      <div class="text-[13px] font-medium text-red-800 mb-1.5">引擎拒绝了这个计划</div>
+      <div class="text-[12.5px] text-red-700 font-mono whitespace-pre-wrap leading-relaxed">${esc(w.planError)}</div>
+      ${(w.planDetail && w.planDetail.length) ? `
+        <div class="mt-2 text-[11px] text-red-600/80 font-mono whitespace-pre-wrap leading-relaxed">${w.planDetail.map(esc).join("\n")}</div>` : ""}
+      <div class="text-[11.5px] text-red-600/70 mt-2">这类拦截通常是对的：目标非空、目标是源的子目录、源在目标内部……</div>
+      <button data-act="back" class="mt-4 text-[12.5px] px-3 py-1.5 rounded-md border border-stone-200 bg-white hover:bg-stone-50 transition">← 改参数</button>
+    </div>`;
+  }
+  if (!w.plan) return "";
+  if (w.applyError) return applyErrorView(w);
+  if (w.applyLoading) return opsApplyingView(w);
+  if (w.applied) return opsResultView(w);
+  if (w.step === 3) return opsConfirmView(w);
+  return w.op === "merge" ? mergePlanHtml(w) : movePlanHtml(w);
+}
+
+function planShell(summaryHtml, bodyHtml, verdict, canExecute) {
+  const blockReason = verdict.blocked ? "有冲突，执行会被拦下" : "去确认这一步";
+  return `
+  <div class="bg-white border border-stone-200 rounded-xl shadow-[0_1px_2px_rgba(16,24,40,.04)] overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between gap-4">
+      <div class="text-[13px] font-medium text-stone-800">计划预览</div>
+      <div class="text-[11.5px] ${verdict.cls}">${verdict.text}</div>
+    </div>
+    <div class="px-5 py-4 grid grid-cols-4 gap-3 bg-stone-50/40 border-b border-stone-100">${summaryHtml}</div>
+    <div class="px-5 py-4">${bodyHtml}</div>
+    <div class="px-5 py-3.5 border-t border-stone-100 bg-stone-50/60 flex items-center justify-between gap-4">
+      <span class="text-[11.5px] text-stone-400">计划是只读的；点下一步才进确认页，确认后才动文件</span>
+      <div class="flex items-center gap-2">
+        <button data-act="back" class="text-[12.5px] px-3 py-1.5 rounded-md border border-stone-200 bg-white hover:bg-stone-50 transition">← 改参数</button>
+        ${canExecute
+          ? `<button data-act="to-confirm" class="text-[12.5px] px-3.5 py-1.5 rounded-md bg-stone-900 text-white hover:bg-stone-800 transition">执行 →</button>`
+          : `<span title="${esc(blockReason)}" class="text-[12.5px] px-3.5 py-1.5 rounded-md bg-stone-200 text-stone-400 cursor-not-allowed select-none">执行</span>`}
+      </div>
+    </div>
+  </div>`;
+}
+
+function movePlanHtml(w) {
+  const p = w.plan;
+  const verdict = p.same_volume
+    ? { cls: "text-emerald-600", text: "无阻断" }
+    : { cls: "text-amber-600", text: "跨卷：会慢" };
+  const summary = [
+    statBox("文件数（全部）", p.files),
+    statBox("体积", fmtBytes(p.bytes)),
+    statBox("同卷 rename", p.same_volume ? "是" : "否"),
+    statBox("目标状态", p.dst_state === "empty" ? "已存在（空）" : "不存在"),
+  ].join("");
+  const rows = `
+    <div class="rounded-lg border border-stone-200 overflow-hidden">
+      <div class="px-3.5 py-2.5 bg-stone-50/70 text-[11px] uppercase tracking-wider text-stone-400 flex items-center justify-between">
+        <span>变更清单</span><span>1 项</span>
+      </div>
+      <div class="px-3.5 py-3 space-y-1.5">
+        <div class="font-mono text-[11.5px] text-stone-400 line-through break-all">${esc(p.src)}</div>
+        <div class="font-mono text-[11.5px] text-stone-800 break-all">${esc(p.dst)}</div>
+      </div>
+      <div class="px-3.5 py-2 border-t border-stone-100 text-[11px] text-stone-400 leading-relaxed">
+        这里算的是实际要搬的全部内容（含 .venv、.git），所以会比项目库里显示的体积略大 —— 重命名本身不复制任何字节。
+      </div>
+    </div>`;
+  const problems = (p.problems || []).length ? `
+    <div class="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5">
+      <div class="text-[11.5px] font-medium text-amber-800 mb-1">提醒</div>
+      ${p.problems.map((x) => `<div class="text-[11.5px] text-amber-700">${esc(x.msg)}</div>`).join("")}
+    </div>` : "";
+  return planShell(summary, rows + problems + planScanHtml(w), verdict, !verdict.blocked);
+}
+
+function mergePlanHtml(w) {
+  const p = w.plan;
+  const steps = p.plan || [];
+  const conflicts = p.conflicts || [];
+  const skipped = p.skipped || [];
+  const blocked = conflicts.length > 0 && !p.applied;
+  const verdict = blocked
+    ? { cls: "text-red-600", text: `${conflicts.length} 处冲突：默认整单放弃`, blocked: true }
+    : { cls: "text-emerald-600", text: "无阻断", blocked: false };
+  const summary = [
+    statBox("变更", steps.length),
+    statBox("冲突", conflicts.length),
+    statBox("去重跳过", skipped.length),
+    statBox("方式", p.mode === "into" ? "目录合并" : "归并容器"),
+  ].join("");
+
+  const stepRows = steps.slice(0, 40).map((s) => `
+    <div class="px-3.5 py-1.5 flex items-baseline gap-2 border-b border-stone-50 last:border-0">
+      <span class="chip shrink-0">${s.action === "dedupe" ? "去重" : "移动"}</span>
+      <span class="font-mono text-[11px] text-stone-500 truncate" title="${esc(s.src)}">${esc(s.src)}</span>
+      <span class="text-stone-300 text-[11px]">→</span>
+      <span class="font-mono text-[11px] text-stone-700 truncate" title="${esc(s.dst)}">${esc(s.dst)}</span>
+    </div>`).join("");
+
+  const conflictRows = conflicts.length ? `
+    <div class="mt-3 rounded-lg border border-red-200 overflow-hidden">
+      <div class="px-3.5 py-2 bg-red-50/80 text-[11.5px] font-medium text-red-800">
+        冲突 ${conflicts.length} 处 —— 目标已存在且内容不同
+      </div>
+      ${conflicts.slice(0, 20).map((c) => `
+        <div class="px-3.5 py-1.5 border-t border-red-100 text-[11.5px]">
+          <div class="font-mono text-stone-600 truncate" title="${esc(c.src)}">${esc(c.src)}</div>
+          <div class="text-red-600/80">${esc(c.why)}</div>
+        </div>`).join("")}
+    </div>` : "";
+
+  return planShell(summary, `
+    <div class="rounded-lg border border-stone-200 overflow-hidden">
+      <div class="px-3.5 py-2.5 bg-stone-50/70 text-[11px] uppercase tracking-wider text-stone-400 flex items-center justify-between">
+        <span>变更清单</span>
+        <span>${steps.length} 项${steps.length > 40 ? "（只显示前 40）" : ""}</span>
+      </div>
+      <div class="max-h-[320px] overflow-auto">${stepRows || `<div class="px-3.5 py-3 text-[12px] text-stone-400">${
+        blocked ? "因为上面这些冲突，整单放弃了，没有要执行的变更。" : "没有要搬的文件（源是空的？）"}</div>`}</div>
+    </div>
+    ${conflictRows}`, verdict, !blocked);
+}
+
+function planScanHtml(w) {
+  if (w.scanLoading) {
+    return `<div class="mt-3 rounded-lg border border-stone-200 bg-white px-3.5 py-3 text-[12px] text-stone-500">
+      正在扫项目内部写死的旧路径…</div>`;
+  }
+  if (w.scanError) {
+    return `<div class="mt-3 rounded-lg border border-red-200 bg-red-50/60 px-3.5 py-3 text-[11.5px] text-red-700">
+      引用扫描失败：${esc(w.scanError)}</div>`;
+  }
+  const s = w.scan;
+  if (!s) return "";
+  const sum = s.summary || {};
+  const byScope = sum.by_scope || {};
+  const byBreaks = sum.by_breaks || {};
+  const files = s.findings || [];
+  return `
+  <div class="mt-3 rounded-lg border border-stone-200 overflow-hidden">
+    <div class="px-3.5 py-2.5 bg-stone-50/70 flex items-center justify-between">
+      <span class="text-[11px] uppercase tracking-wider text-stone-400">移动后会失效的引用</span>
+      <span class="text-[11.5px] ${sum.total ? "text-amber-700" : "text-emerald-600"}">
+        ${sum.total} 处 / ${sum.files_with_hits || 0} 个文件
+      </span>
+    </div>
+    <div class="px-3.5 py-2.5 text-[11.5px] text-stone-500 flex items-center gap-4 flex-wrap border-t border-stone-100">
+      <span>项目内文件 ${byScope["project-file"] || 0}</span>
+      <span>Python 环境 ${byScope["python-env"] || 0}</span>
+      <span class="text-stone-300">|</span>
+      <span>Python 起不来 ${byBreaks["python-runtime"] || 0}</span>
+      <span>工具不可用 ${byBreaks["tool-runtime"] || 0}</span>
+      <span>具体任务跑不通 ${byBreaks["task-runtime"] || 0}</span>
+      <span>文档（已折叠） ${sum.folded_docs || 0}</span>
+    </div>
+    ${files.slice(0, 6).map((f) => `
+      <div class="px-3.5 py-1.5 border-t border-stone-50 text-[11.5px] flex items-baseline gap-2">
+        <span class="chip shrink-0">${esc(f.category)}</span>
+        <span class="font-mono text-stone-600 truncate">${esc(f.rel_path)}:${f.line}</span>
+        <span class="text-stone-400 ml-auto shrink-0">${esc(f.owner === "env-config" ? "归环境配置" : "本清单")}</span>
+      </div>`).join("")}
+    ${files.length > 6 ? `<div class="px-3.5 py-1.5 border-t border-stone-50 text-[11px] text-stone-400">还有 ${files.length - 6} 条…</div>` : ""}
+    ${sum.total === 0 ? `<div class="px-3.5 py-2.5 border-t border-stone-100 text-[11.5px] text-emerald-700">
+      项目内部没有任何地方写死自己的旧路径 —— 移动/改名不会引入失效引用。</div>` : ""}
+  </div>`;
+}
+
+function opsConfirmView(w) {
+  const p = w.plan;
+  const isMerge = w.op === "merge";
+  const count = isMerge ? (p.plan || []).length : p.files;
+  const conflict = isMerge && (p.conflicts || []).length;
+  return `
+  <div class="bg-white border border-amber-200 rounded-xl shadow-[0_1px_2px_rgba(16,24,40,.04)] overflow-hidden">
+    <div class="px-5 py-4 border-b border-amber-100 bg-amber-50/60">
+      <div class="text-[14px] font-semibold text-amber-900">最后确认：这一步会真的改磁盘</div>
+      <div class="text-[12px] text-amber-800/80 mt-1">${isMerge ? "将把选中的源内容搬进目标目录" : "将把整个目录改名 / 移到新位置"}。确认后无法由这个界面自动撤回。</div>
+    </div>
+    <div class="px-5 py-5 space-y-3">
+      <div class="grid grid-cols-3 gap-3">
+        ${statBox("动作", isMerge ? "合并" : (w.op === "rename" ? "改名" : "移动"))}
+        ${statBox(isMerge ? "计划项" : "文件数", count)}
+        ${statBox("路径引用", w.scan ? `${w.scan.summary.total} 处` : "未扫描")}
+      </div>
+      ${isMerge && conflict ? `<div class="border border-red-200 bg-red-50 rounded-lg px-3.5 py-2.5 text-[12px] text-red-700">有 ${conflict} 处冲突，不能执行。</div>` : ""}
+      <label class="flex items-start gap-2.5 p-3 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer">
+        <input type="checkbox" data-confirm-check class="mt-0.5 w-4 h-4 rounded border-stone-300 text-accent focus:ring-accent/30">
+        <span class="text-[12.5px] leading-relaxed text-stone-700">我已核对源路径、目标路径和变更数量，确认执行。<br><span class="text-stone-400">引擎会再次检查目标、执行搬运，并用 sha256 指纹校验结果。</span></span>
+      </label>
+    </div>
+    <div class="px-5 py-3.5 border-t border-stone-100 bg-stone-50/60 flex items-center justify-between gap-4">
+      <button data-act="back-plan" class="text-[12.5px] px-3 py-1.5 rounded-md border border-stone-200 bg-white hover:bg-stone-50 transition">← 回到计划</button>
+      <button data-act="apply" ${conflict ? "disabled" : ""}
+        class="text-[12.5px] px-3.5 py-1.5 rounded-md bg-red-700 text-white hover:bg-red-800 transition disabled:opacity-40 disabled:cursor-not-allowed">确认执行</button>
+    </div>
+  </div>`;
+}
+
+function applyErrorView(w) {
+  return `
+  <div class="border border-red-200 bg-red-50/70 rounded-xl p-5">
+    <div class="text-[13px] font-medium text-red-800 mb-1.5">执行没有完成</div>
+    <div class="text-[12.5px] text-red-700 font-mono whitespace-pre-wrap leading-relaxed">${esc(w.applyError)}</div>
+    <div class="text-[11.5px] text-red-600/70 mt-2">
+      引擎在执行前会重新校验一次。如果它拒绝，说明磁盘现在的情况和刚才的计划不一样了 ——
+      重新出一次计划会更安全。
+    </div>
+    <div class="mt-4 flex items-center gap-2">
+      <button data-act="back-plan" class="text-[12.5px] px-3 py-1.5 rounded-md border border-stone-200 bg-white hover:bg-stone-50 transition">← 回到计划</button>
+      <button data-act="back" class="text-[12.5px] px-3 py-1.5 rounded-md bg-stone-900 text-white hover:bg-stone-800 transition">重新填参数</button>
+    </div>
+  </div>`;
+}
+
+function opsApplyingView() {
+  return `<div class="border border-stone-200 bg-white rounded-xl px-5 py-12 text-center">
+    <div class="text-[14px] text-stone-700">正在执行并校验…</div>
+    <div class="text-[12px] text-stone-400 mt-1.5">不要关闭页面。完成后会生成执行报告。</div>
+  </div>`;
+}
+
+function opsResultView(w) {
+  const r = w.applied;
+  const ok = !r.blocked && r.result && r.result.verified;
+  return `<div class="bg-white border ${ok ? "border-emerald-200" : "border-red-200"} rounded-xl overflow-hidden">
+    <div class="px-5 py-4 ${ok ? "bg-emerald-50/60" : "bg-red-50/60"}">
+      <div class="text-[14px] font-semibold ${ok ? "text-emerald-900" : "text-red-900"}">${ok ? "执行完成，内容校验通过" : "执行完成，但校验未通过"}</div>
+      <div class="text-[12px] ${ok ? "text-emerald-800/80" : "text-red-800/80"} mt-1">${ok ? "源与目标的文件内容已逐字节核对。" : "不要继续下一步，先查看下面的执行结果和报告。"}</div>
+    </div>
+    <div class="px-5 py-5 space-y-3">
+      <div class="grid grid-cols-3 gap-3">
+        ${statBox("文件数", r.result.files || r.result.moved || 0)}
+        ${statBox("内容校验", r.result.verified ? "通过" : "未通过")}
+        ${statBox("耗时", (r.result.elapsed_s ?? "—") + "s")}
+      </div>
+      <div class="rounded-lg bg-stone-50 border border-stone-200 px-3.5 py-3 text-[12px] leading-relaxed">
+        <div>报告：<button data-act="open-report" class="font-mono text-accent underline underline-offset-2">${esc(r.report || "未生成")}</button></div>
+        ${r.scan ? `<div class="mt-1 text-stone-500">移动后扫描：${r.scan.summary.total} 处旧路径引用</div>` : ""}
+      </div>
+    </div>
+    <div class="px-5 py-3.5 border-t border-stone-100 bg-stone-50/60 flex items-center justify-between">
+      <span class="text-[11.5px] text-stone-400">报告已经写入 reports/，完整 JSON 与 Markdown 都保留</span>
+      <button data-act="new-op" class="text-[12.5px] px-3.5 py-1.5 rounded-md bg-stone-900 text-white hover:bg-stone-800 transition">新操作</button>
+    </div>
+  </div>`;
+}
+
+/* ---------- 动作 ---------- */
+async function runPlan() {
+  const w = state.wizard;
+  const target = targetPath(w);
+  if (!target) { toast("先把参数填完", "error"); return; }
+  if (w.op === "merge" && w.mergeMode === "container") {
+    toast("归并容器的执行暂不开放，请用命令行 merge --mode container", "error");
+    return;
+  }
+  if (w.op === "merge" && !w.mergeSrcs.length) { toast("合并至少要选一个源", "error"); return; }
+  w.planLoading = true; w.planError = null; w.planDetail = null; w.plan = null;
+  w.scan = null; w.scanError = null; w.step = 2;
+  w.applied = null; w.applyError = null; w.reportName = ""; w.reportMd = "";
+  render();
+  const body = w.op === "merge"
+    ? { mode: "merge", merge_mode: w.mergeMode, srcs: w.mergeSrcs, dst: target, on_conflict: w.onConflict }
+    : { mode: "move", src: w.src, dst: target };
+  try {
+    const d = await apiPost("/api/ops/plan", body);
+    w.plan = d.plan;
+    w.planLoading = false;
+    render();
+    if (w.op !== "merge") await runPlanScan();
+  } catch (e) {
+    w.planLoading = false;
+    w.planError = e.message;
+    w.planDetail = e.detail || null;
+    render();
+  }
+}
+
+async function runPlanScan() {
+  const w = state.wizard;
+  const target = targetPath(w);
+  w.scanLoading = true; w.scanError = null;
+  render();
+  try {
+    const d = await apiPost("/api/scan", { old: [w.src], new: target, root: w.src, only: "all" });
+    w.scan = d.scan;
+  } catch (e) {
+    w.scanError = e.message;
+  }
+  w.scanLoading = false;
+  render();
+}
+
+async function executePlan() {
+  const w = state.wizard;
+  w.applyLoading = true; w.applyError = null; render();
+  const body = w.op === "merge"
+    ? { mode: "merge", srcs: w.mergeSrcs, dst: w.mergeDst, merge_mode: "into", on_conflict: w.onConflict, confirm: true }
+    : { mode: "move", src: w.src, dst: targetPath(w), confirm: true };
+  try {
+    const d = await apiPost("/api/ops/apply", body);
+    w.applied = d;
+    w.reportName = d.report || "";
+    w.reportMd = d.md || "";
+    w.applyLoading = false;
+    render();
+  } catch (e) {
+    w.applyLoading = false;
+    w.applyError = e.message;
+    toast(`执行失败：${e.message}`, "error");
+    render();
+  }
+}
+
+function resetWizard() {
+  state.wizard = {
+    op: "rename", src: "", newName: "", dstParent: "", mergeMode: "into", mergeSrcs: [], mergeDst: "",
+    onConflict: "abort", step: 1, plan: null, planError: null, planDetail: null, planLoading: false,
+    scan: null, scanLoading: false, scanError: null, applyLoading: false, applyError: null,
+    applied: null, reportName: "", reportMd: "",
+  };
+  render();
+}
+
+/* ============================ 视图：报告中心 ============================ */
+function reportsView() {
+  const list = state.reports;
+  return `
+  <section class="h-full flex">
+    <aside class="w-[264px] shrink-0 border-r border-stone-200 bg-white/60 overflow-auto">
+      <div class="px-4 pt-5 pb-3">
+        <h1 class="text-[14px] font-semibold tracking-tight">报告</h1>
+        <p class="text-[11.5px] text-stone-500 mt-1">研发阶段只留最新一份</p>
+      </div>
+      <div class="px-2 pb-4">
+        ${list.length ? list.map((r) => `
+          <button data-report="${esc(r.name)}"
+            class="w-full text-left px-2.5 py-2 rounded-md mb-0.5 transition
+            ${r.name === state.reportName ? "bg-stone-100" : "hover:bg-stone-50"}">
+            <div class="text-[12.5px] text-stone-800 font-medium truncate">${esc(r.kind)} · ${esc(r.stamp || r.name)}</div>
+            <div class="text-[11px] text-stone-400 mt-0.5">${fmtBytes(r.bytes)} · ${esc(r.name)}</div>
+          </button>`).join("")
+          : `<div class="px-2.5 py-3 text-[12px] text-stone-400">还没有报告。跑一次 scan 就有了。</div>`}
+      </div>
+      <div class="px-4 py-3 border-t border-stone-100 text-[11px] text-stone-400 leading-relaxed">
+        报告同时有 <span class="font-mono">.md</span> 和 <span class="font-mono">.json</span>：
+        一份给人（和 AI）看，一份给机器读。
+      </div>
+    </aside>
+
+    <div class="flex-1 overflow-auto">
+      <div class="max-w-[860px] mx-auto px-8 py-7">
+        <div class="flex items-center justify-between mb-4 pb-4 border-b border-stone-200">
+          <div class="font-mono text-[12px] text-stone-500">${esc(state.reportName || "")}</div>
+          <div class="flex items-center gap-2">
+            <button data-act="copy-md" class="text-[12px] px-3 py-1.5 rounded-md border border-stone-200 bg-white
+                     hover:bg-stone-50 transition">复制为 Markdown</button>
+            <button data-act="rescan" class="text-[12px] px-3 py-1.5 rounded-md bg-stone-900 text-white
+                     hover:bg-stone-800 transition">重新扫描</button>
+          </div>
+        </div>
+        <article id="md" class="md"></article>
+      </div>
+    </div>
+  </section>`;
+}
+
+async function rescanReport() {
+  if (!state.reportName) { toast("先选一份报告", "error"); return; }
+  const btn = $('[data-act="rescan"]');
+  if (btn) { btn.disabled = true; btn.textContent = "扫描中…"; }
+  try {
+    const data = await apiPost("/api/reports/rescan", { name: state.reportName });
+    state.reportMd = data.md || state.reportMd;
+    await loadReports(data.report || state.reportName);
+    render();
+    toast(`扫描完成，发现 ${data.scan.summary.total} 处，报告已保存`, "ok");
+  } catch (e) {
+    toast(`重新扫描失败：${e.message}`, "error");
+  } finally {
+    const current = $('[data-act="rescan"]');
+    if (current) { current.disabled = false; current.textContent = "重新扫描"; }
+  }
+}
+
+/* ============================ Markdown 迷你渲染 ============================ */
+function renderMd(md) {
+  const inl = (s) => esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-accent underline underline-offset-2">$1</a>');
+
+  const lines = md.split(/\r?\n/);
+  let out = "", i = 0, listOpen = false, para = [];
+
+  const flushPara = () => {
+    if (para.length) { out += `<p>${inl(para.join(" "))}</p>`; para = []; }
+  };
+  const closeList = () => { if (listOpen) { out += "</ul>"; listOpen = false; } };
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (/^```/.test(line)) {
+      flushPara(); closeList();
+      const buf = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out += `<pre><code>${esc(buf.join("\n"))}</code></pre>`;
+      continue;
+    }
+    if (/^\s*\|/.test(line)) {
+      flushPara(); closeList();
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
+      const cells = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      const body = rows.filter((r) => !/^\s*\|[\s:|-]+\|?\s*$/.test(r));
+      if (body.length) {
+        const [head, ...rest] = body;
+        out += `<table><thead><tr>${cells(head).map((c) => `<th>${inl(c)}</th>`).join("")}</tr></thead><tbody>`;
+        out += rest.map((r) => `<tr>${cells(r).map((c) => `<td>${inl(c)}</td>`).join("")}</tr>`).join("");
+        out += "</tbody></table>";
+      }
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      flushPara(); closeList();
+      const lv = Math.min(h[1].length, 3);
+      out += `<h${lv}>${inl(h[2])}</h${lv}>`;
+      i++; continue;
+    }
+    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) {
+      flushPara(); closeList(); out += "<hr>"; i++; continue;
+    }
+    const li = line.match(/^\s*[-*+]\s+(.*)$/) || line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (li) {
+      flushPara();
+      if (!listOpen) { out += "<ul>"; listOpen = true; }
+      out += `<li>${inl(li[1])}</li>`;
+      i++; continue;
+    }
+    if (!line.trim()) { flushPara(); closeList(); i++; continue; }
+    closeList(); para.push(line.trim()); i++;
+  }
+  flushPara(); closeList();
+  return out;
+}
+
+/* ============================ 数据加载 ============================ */
+async function loadProjects() {
+  try {
+    const d = await api("/api/projects");
+    state.projects = d.projects;
+    state.root = d.root;
+    state.demo = false;
+  } catch (e) {
+    state.projects = DEMO_PROJECTS;
+    state.root = "（演示数据）D:\\My File\\Cursor Project";
+    state.demo = true;
+  }
+  render();
+}
+
+async function loadReports(preferName) {
+  try {
+    const d = await api("/api/reports");
+    state.reports = d.reports;
+    const pick = preferName || (d.reports[0] && d.reports[0].name);
+    state.reportName = pick || null;
+    if (pick) {
+      const r = await api("/api/report?name=" + encodeURIComponent(pick));
+      state.reportMd = r.md;
+    } else {
+      state.reportMd = "";
+    }
+  } catch (e) {
+    state.reports = [{ name: "scan-20261108-075841.md", kind: "scan",
+                       stamp: "20261108-075841", bytes: DEMO_REPORT.length, mtime: 0 }];
+    state.reportName = "scan-20261108-075841.md";
+    state.reportMd = DEMO_REPORT;
+  }
+  render();
+}
+
+async function loadResidue(path) {
+  state.residue[path] = { loading: true };
+  render();
+  if (state.demo) {
+    await new Promise((r) => setTimeout(r, 500));
+    state.residue[path] = { plan: DEMO_RESIDUE };
+    render();
+    return;
+  }
+  try {
+    const plan = await api("/api/residue?project=" + encodeURIComponent(path));
+    plan.exists = true;
+    state.residue[path] = { plan };
+  } catch (e) {
+    state.residue[path] = { error: e.message };
+  }
+  render();
+}
+
+/* ============================ 事件 ============================ */
+function go(view) {
+  state.view = view;
+  if (location.hash !== "#/" + view) location.hash = "#/" + view;
+  if (view === "reports" && !state.reports.length) { loadReports(); return; }
+  render();
+}
+
+document.addEventListener("click", async (ev) => {
+  const nav = ev.target.closest("[data-nav]");
+  if (nav) { go(nav.dataset.nav); return; }
+
+  const segBtn = ev.target.closest("[data-seg]");
+  if (segBtn) {
+    const w = state.wizard;
+    if (segBtn.dataset.seg === "op") {
+      w.op = segBtn.dataset.val;
+      w.plan = null; w.planError = null; w.scan = null; w.scanError = null; w.step = 1;
+    } else if (segBtn.dataset.seg === "mergeMode") {
+      w.mergeMode = segBtn.dataset.val;
+    }
+    render(); return;
+  }
+  const reportBtn = ev.target.closest("[data-report]");
+  if (reportBtn) {
+    const name = reportBtn.dataset.report;
+    state.reportName = name;
+    try {
+      const r = await api("/api/report?name=" + encodeURIComponent(name));
+      state.reportMd = r.md;
+    } catch (e) { toast(e.message, "error"); }
+    render(); return;
+  }
+
+  const act = ev.target.closest("[data-act]");
+  if (act) {
+    ev.stopPropagation();
+    const kind = act.dataset.act;
+    if (kind === "plan") { await runPlan(); return; }
+    if (kind === "back") {
+      state.wizard.step = 1; state.wizard.planLoading = false; render(); return;
+    }
+    if (kind === "residue") { await loadResidue(act.dataset.path); return; }
+    if (kind === "copy") {
+      try { await navigator.clipboard.writeText(act.dataset.copy); toast("已复制路径", "ok"); }
+      catch { toast("复制失败", "error"); }
+      return;
+    }
+    if (kind === "copy-md") {
+      try { await navigator.clipboard.writeText(state.reportMd); toast("报告已复制，可以直接丢给 AI", "ok"); }
+      catch { toast("复制失败", "error"); }
+      return;
+    }
+    if (kind === "to-confirm") { state.wizard.step = 3; render(); return; }
+    if (kind === "back-plan") { state.wizard.step = 2; render(); return; }
+    if (kind === "apply") {
+      const check = $("[data-confirm-check]");
+      if (!check || !check.checked) { toast("请先勾选确认", "error"); return; }
+      await executePlan(); return;
+    }
+    if (kind === "new-op") { resetWizard(); return; }
+    if (kind === "open-report") {
+      if (state.wizard.reportName) { state.reportName = state.wizard.reportName; state.reportMd = state.wizard.reportMd; go("reports"); }
+      return;
+    }
+    if (kind === "open-op") {
+      const w = state.wizard;
+      const path = act.dataset.path || "";
+      const op = act.dataset.op;
+      w.plan = null; w.planError = null; w.planDetail = null;
+      w.scan = null; w.scanError = null; w.step = 1;
+      w.applied = null; w.applyError = null; w.applyLoading = false;
+      w.reportName = ""; w.reportMd = "";
+      if (op === "merge") {
+        w.op = "merge";
+        w.mergeSrcs = path ? [path] : [];
+        w.mergeDst = "";
+      } else {
+        w.op = "rename";
+        w.src = path;
+        w.newName = "";
+      }
+      go("ops");
+      return;
+    }
+    if (kind === "rescan") { await rescanReport(); return; }
+  }
+
+  const check = ev.target.closest("[data-check]");
+  if (check) {
+    const p = check.dataset.check;
+    check.checked ? state.checked.add(p) : state.checked.delete(p);
+    render(); return;
+  }
+
+  const row = ev.target.closest("tr[data-row]");
+  if (row) {
+    const p = row.dataset.row;
+    state.expanded = state.expanded === p ? null : p;
+    render(); return;
+  }
+});
+
+document.addEventListener("input", (ev) => {
+  if (ev.target.id === "search") {
+    state.query = ev.target.value;
+    render();
+    const el = $("#search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    return;
+  }
+  const f = ev.target.dataset && ev.target.dataset.field;
+  if (f && ev.target.tagName === "INPUT") {
+    state.wizard[f] = ev.target.value;
+    const el = $("#targetPreview");
+    if (el) {
+      const t = targetPath(state.wizard);
+      el.textContent = t || "（还没填完）";
+      el.classList.toggle("text-stone-400", !t);
+    }
+  }
+});
+
+document.addEventListener("change", (ev) => {
+  const f = ev.target.dataset && ev.target.dataset.field;
+  if (f && ev.target.tagName === "SELECT") {
+    state.wizard[f] = ev.target.value;
+    render();
+    return;
+  }
+  const ms = ev.target.dataset && ev.target.dataset.mergeSrc;
+  if (ms) {
+    const arr = state.wizard.mergeSrcs;
+    const i = arr.indexOf(ms);
+    if (ev.target.checked && i < 0) arr.push(ms);
+    if (!ev.target.checked && i >= 0) arr.splice(i, 1);
+    render();
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && state.expanded) { state.expanded = null; render(); return; }
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target.dataset && ev.target.dataset.row) {
+    ev.preventDefault();
+    const p = ev.target.dataset.row;
+    state.expanded = state.expanded === p ? null : p;
+    render();
+  }
+});
+
+$("#refresh").addEventListener("click", async () => {
+  state.residue = {};
+  if (state.view === "projects") { await loadProjects(); toast("已刷新", "ok"); }
+  else if (state.view === "reports") { await loadReports(state.reportName); toast("已刷新", "ok"); }
+  else { await loadProjects(); toast("项目列表已刷新", "ok"); }
+});
+
+/* ============================ 启动 ============================ */
+(async function boot() {
+  state.view = viewFromHash();
+  window.addEventListener("hashchange", () => {
+    const view = viewFromHash();
+    if (view !== state.view) go(view);
+  });
+  await loadProjects();
+  if (state.view === "reports") await loadReports();
+})();
+
+function viewFromHash() {
+  const h = location.hash.replace(/^#\/?/, "");
+  return h === "reports" ? "reports" : h === "ops" ? "ops" : "projects";
+}
+</script>
+</body>
+</html>

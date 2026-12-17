@@ -1,0 +1,9 @@
+---
+description: 本项目接入跨项目全局 Harness（源于 Harness AI/rules/harness.mdc）
+---
+
+# Harness 协作规范（本项目入口）
+
+本项目已接入跨项目全局 Harness。全部规范内容、状态模板与调度脚本均源于 `@Harness AI/rules/harness.mdc`，此文件仅作本项目入口引用，使规范在当前工作区生效。
+
+@Harness AI/rules/harness.mdc

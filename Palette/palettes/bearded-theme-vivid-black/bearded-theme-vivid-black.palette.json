@@ -1,0 +1,1380 @@
+{
+  "schema": "palette/1.0",
+  "generated": "2026-11-17T12:37:55.407626+00:00",
+  "theme": {
+    "label": "Bearded Theme Vivid Black",
+    "extension": "beardedbear.beardedtheme-10.1.0-universal",
+    "uiTheme": "vs-dark",
+    "path": "C:\\Users\\woshi\\.cursor\\extensions\\beardedbear.beardedtheme-10.1.0-universal\\themes\\bearded-theme-vivid-black.json"
+  },
+  "anchors": {
+    "text-primary": "#AAAAB3",
+    "canvas": "#141417",
+    "accent": "#28A9FF"
+  },
+  "groups": [
+    {
+      "name": "背景与表面",
+      "roles": [
+        {
+          "role": "canvas",
+          "name": "画布（编辑器 / 终端背景）",
+          "hex": "#141417",
+          "rgb": [
+            20,
+            20,
+            23
+          ],
+          "key": "editor.background",
+          "source": "colors"
+        },
+        {
+          "role": "chrome-shell",
+          "name": "外壳（侧边栏 / 活动栏背景）",
+          "hex": "#0F0F11",
+          "rgb": [
+            15,
+            15,
+            17
+          ],
+          "key": "sideBar.background",
+          "source": "colors"
+        },
+        {
+          "role": "shell-surface",
+          "name": "外壳表面（面板 / 顶栏）",
+          "hex": "#121214",
+          "rgb": [
+            18,
+            18,
+            20
+          ],
+          "key": "panel.background",
+          "source": "colors"
+        },
+        {
+          "role": "surface",
+          "name": "浮层表面（下拉菜单 / 搜索 / 输入框背景）",
+          "hex": "#202025",
+          "rgb": [
+            32,
+            32,
+            37
+          ],
+          "key": "menu.background",
+          "source": "colors"
+        },
+        {
+          "role": "surface-raised",
+          "name": "升起表面（悬停窗 / 通知 / 悬浮提示）",
+          "hex": "#202025",
+          "rgb": [
+            32,
+            32,
+            37
+          ],
+          "key": "editorHoverWidget.background",
+          "source": "colors"
+        },
+        {
+          "role": "input",
+          "name": "输入框背景",
+          "hex": "#1A1A1E",
+          "rgb": [
+            26,
+            26,
+            30
+          ],
+          "key": "input.background",
+          "source": "colors"
+        },
+        {
+          "role": "tab-active",
+          "name": "标签页（激活）背景",
+          "hex": "#141417",
+          "rgb": [
+            20,
+            20,
+            23
+          ],
+          "key": "tab.activeBackground",
+          "source": "colors"
+        },
+        {
+          "role": "tab-inactive",
+          "name": "标签页（未激活）背景",
+          "hex": "#0F0F11",
+          "rgb": [
+            15,
+            15,
+            17
+          ],
+          "key": "tab.inactiveBackground",
+          "source": "colors"
+        }
+      ]
+    },
+    {
+      "name": "文字",
+      "roles": [
+        {
+          "role": "text-primary",
+          "name": "主文字",
+          "hex": "#AAAAB3",
+          "rgb": [
+            170,
+            170,
+            179
+          ],
+          "key": "foreground",
+          "source": "colors"
+        },
+        {
+          "role": "text-secondary",
+          "name": "次要文字",
+          "hex": "#6D6D71",
+          "rgb": [
+            109,
+            109,
+            113
+          ],
+          "key": "descriptionForeground",
+          "source": "colors"
+        },
+        {
+          "role": "text-muted",
+          "name": "淡文字",
+          "hex": "#49494D",
+          "rgb": [
+            73,
+            73,
+            77
+          ],
+          "key": "disabledForeground",
+          "source": "colors"
+        },
+        {
+          "role": "text-on-accent",
+          "name": "强调色上的文字",
+          "hex": "#E2E2E2",
+          "rgb": [
+            226,
+            226,
+            226
+          ],
+          "key": "button.foreground",
+          "source": "colors"
+        }
+      ]
+    },
+    {
+      "name": "线条与边框",
+      "roles": [
+        {
+          "role": "border",
+          "name": "边框 / 分割线",
+          "hex": "#060607",
+          "rgb": [
+            6,
+            6,
+            7
+          ],
+          "key": "panel.border",
+          "source": "colors"
+        },
+        {
+          "role": "focus-border",
+          "name": "聚焦边框",
+          "hex": "#43434E",
+          "rgb": [
+            67,
+            67,
+            78
+          ],
+          "key": "focusBorder",
+          "source": "colors"
+        },
+        {
+          "role": "separator",
+          "name": "分隔条",
+          "hex": "#0E0E11",
+          "rgb": [
+            14,
+            14,
+            17
+          ],
+          "key": "menu.separatorBackground",
+          "source": "colors"
+        },
+        {
+          "role": "guide",
+          "name": "辅助线",
+          "hex": "#202024",
+          "rgb": [
+            32,
+            32,
+            36
+          ],
+          "key": "editorIndentGuide.background1",
+          "source": "colors"
+        }
+      ]
+    },
+    {
+      "name": "强调与交互",
+      "roles": [
+        {
+          "role": "accent",
+          "name": "强调色（超链接 / 焦点 / 按钮）",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "textLink.foreground",
+          "source": "colors"
+        },
+        {
+          "role": "selection",
+          "name": "选中块背景",
+          "hex": "#414143",
+          "rgb": [
+            65,
+            65,
+            67
+          ],
+          "key": "editor.selectionBackground",
+          "source": "colors"
+        },
+        {
+          "role": "highlight",
+          "name": "高亮 / 搜索匹配背景",
+          "hex": "#38383A",
+          "rgb": [
+            56,
+            56,
+            58
+          ],
+          "key": "editor.findMatchHighlightBackground",
+          "source": "colors"
+        },
+        {
+          "role": "cursor",
+          "name": "光标颜色",
+          "hex": "#FFB638",
+          "rgb": [
+            255,
+            182,
+            56
+          ],
+          "key": "editorCursor.foreground",
+          "source": "colors"
+        }
+      ]
+    },
+    {
+      "name": "状态色",
+      "roles": [
+        {
+          "role": "error",
+          "name": "错误 / 删除",
+          "hex": "#D62C2C",
+          "rgb": [
+            214,
+            44,
+            44
+          ],
+          "key": "errorForeground",
+          "source": "colors"
+        },
+        {
+          "role": "warning",
+          "name": "警告",
+          "hex": "#FFB638",
+          "rgb": [
+            255,
+            182,
+            56
+          ],
+          "key": "editorWarning.foreground",
+          "source": "colors"
+        },
+        {
+          "role": "success",
+          "name": "成功 / 新增",
+          "hex": "#42DD76",
+          "rgb": [
+            66,
+            221,
+            118
+          ],
+          "key": "terminal.ansiGreen",
+          "source": "colors"
+        },
+        {
+          "role": "info",
+          "name": "信息",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "terminal.ansiBlue",
+          "source": "colors"
+        },
+        {
+          "role": "changed",
+          "name": "已修改",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "terminal.ansiBlue",
+          "source": "colors"
+        }
+      ]
+    },
+    {
+      "name": "图表色",
+      "roles": [
+        {
+          "role": "chart-blue",
+          "name": "图表色 1（蓝）",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "charts.blue",
+          "source": "colors"
+        },
+        {
+          "role": "chart-green",
+          "name": "图表色 2（绿）",
+          "hex": "#42DD76",
+          "rgb": [
+            66,
+            221,
+            118
+          ],
+          "key": "charts.green",
+          "source": "colors"
+        },
+        {
+          "role": "chart-yellow",
+          "name": "图表色 3（黄）",
+          "hex": "#FFB638",
+          "rgb": [
+            255,
+            182,
+            56
+          ],
+          "key": "charts.yellow",
+          "source": "colors"
+        },
+        {
+          "role": "chart-orange",
+          "name": "图表色 4（橙）",
+          "hex": "#FF7135",
+          "rgb": [
+            255,
+            113,
+            53
+          ],
+          "key": "charts.orange",
+          "source": "colors"
+        },
+        {
+          "role": "chart-red",
+          "name": "图表色 5（红）",
+          "hex": "#D62C2C",
+          "rgb": [
+            214,
+            44,
+            44
+          ],
+          "key": "charts.red",
+          "source": "colors"
+        },
+        {
+          "role": "chart-purple",
+          "name": "图表色 6（紫）",
+          "hex": "#E66DFF",
+          "rgb": [
+            230,
+            109,
+            255
+          ],
+          "key": "charts.purple",
+          "source": "colors"
+        }
+      ]
+    },
+    {
+      "name": "语法高亮",
+      "roles": [
+        {
+          "role": "comment",
+          "name": "注释",
+          "hex": "#50505A",
+          "rgb": [
+            80,
+            80,
+            90
+          ],
+          "key": "comment",
+          "source": "tokenColors"
+        },
+        {
+          "role": "string",
+          "name": "字符串",
+          "hex": "#42DD76",
+          "rgb": [
+            66,
+            221,
+            118
+          ],
+          "key": "string",
+          "source": "tokenColors"
+        },
+        {
+          "role": "keyword",
+          "name": "关键字",
+          "hex": "#FFB638",
+          "rgb": [
+            255,
+            182,
+            56
+          ],
+          "key": "keyword.control",
+          "source": "tokenColors"
+        },
+        {
+          "role": "function",
+          "name": "函数 / 方法",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "entity.name.function",
+          "source": "tokenColors"
+        },
+        {
+          "role": "type",
+          "name": "类型 / 类",
+          "hex": "#A95EFF",
+          "rgb": [
+            169,
+            94,
+            255
+          ],
+          "key": "entity.name.type",
+          "source": "tokenColors"
+        },
+        {
+          "role": "variable",
+          "name": "变量",
+          "hex": "#FF478D",
+          "rgb": [
+            255,
+            71,
+            141
+          ],
+          "key": "variable",
+          "source": "tokenColors"
+        },
+        {
+          "role": "number",
+          "name": "数字 / 常量",
+          "hex": "#FF7135",
+          "rgb": [
+            255,
+            113,
+            53
+          ],
+          "key": "constant.numeric",
+          "source": "tokenColors"
+        },
+        {
+          "role": "operator",
+          "name": "运算符 / 标点",
+          "hex": "#5B5B5F",
+          "rgb": [
+            91,
+            91,
+            95
+          ],
+          "key": "keyword.operator",
+          "source": "tokenColors"
+        },
+        {
+          "role": "tag",
+          "name": "标签",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "entity.name.tag",
+          "source": "tokenColors"
+        },
+        {
+          "role": "attribute",
+          "name": "属性名",
+          "hex": "#FFB638",
+          "rgb": [
+            255,
+            182,
+            56
+          ],
+          "key": "entity.other.attribute-name",
+          "source": "tokenColors"
+        },
+        {
+          "role": "property",
+          "name": "属性 / 键",
+          "hex": "#C5C5CB",
+          "rgb": [
+            197,
+            197,
+            203
+          ],
+          "key": "meta.object-literal.key",
+          "source": "tokenColors"
+        },
+        {
+          "role": "decorator",
+          "name": "装饰器 / 参数",
+          "hex": "#E66DFF",
+          "rgb": [
+            230,
+            109,
+            255
+          ],
+          "key": "entity.name.function.decorator",
+          "source": "tokenColors"
+        }
+      ]
+    },
+    {
+      "name": "终端 ANSI 16 色",
+      "roles": [
+        {
+          "role": "terminal.ansiBlack",
+          "name": "黑",
+          "hex": "#141417",
+          "rgb": [
+            20,
+            20,
+            23
+          ],
+          "key": "terminal.ansiBlack",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiRed",
+          "name": "红",
+          "hex": "#D62C2C",
+          "rgb": [
+            214,
+            44,
+            44
+          ],
+          "key": "terminal.ansiRed",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiGreen",
+          "name": "绿",
+          "hex": "#42DD76",
+          "rgb": [
+            66,
+            221,
+            118
+          ],
+          "key": "terminal.ansiGreen",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiYellow",
+          "name": "黄",
+          "hex": "#FFB638",
+          "rgb": [
+            255,
+            182,
+            56
+          ],
+          "key": "terminal.ansiYellow",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBlue",
+          "name": "蓝",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "terminal.ansiBlue",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiMagenta",
+          "name": "品红",
+          "hex": "#E66DFF",
+          "rgb": [
+            230,
+            109,
+            255
+          ],
+          "key": "terminal.ansiMagenta",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiCyan",
+          "name": "青",
+          "hex": "#14E5D4",
+          "rgb": [
+            20,
+            229,
+            212
+          ],
+          "key": "terminal.ansiCyan",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiWhite",
+          "name": "白",
+          "hex": "#C5C5CB",
+          "rgb": [
+            197,
+            197,
+            203
+          ],
+          "key": "terminal.ansiWhite",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightBlack",
+          "name": "亮黑（灰）",
+          "hex": "#42424A",
+          "rgb": [
+            66,
+            66,
+            74
+          ],
+          "key": "terminal.ansiBrightBlack",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightRed",
+          "name": "亮红",
+          "hex": "#FC0606",
+          "rgb": [
+            252,
+            6,
+            6
+          ],
+          "key": "terminal.ansiBrightRed",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightGreen",
+          "name": "亮绿",
+          "hex": "#21FE6B",
+          "rgb": [
+            33,
+            254,
+            107
+          ],
+          "key": "terminal.ansiBrightGreen",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightYellow",
+          "name": "亮黄",
+          "hex": "#FFB638",
+          "rgb": [
+            255,
+            182,
+            56
+          ],
+          "key": "terminal.ansiBrightYellow",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightBlue",
+          "name": "亮蓝",
+          "hex": "#28A9FF",
+          "rgb": [
+            40,
+            169,
+            255
+          ],
+          "key": "terminal.ansiBrightBlue",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightMagenta",
+          "name": "亮品红",
+          "hex": "#E66DFF",
+          "rgb": [
+            230,
+            109,
+            255
+          ],
+          "key": "terminal.ansiBrightMagenta",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightCyan",
+          "name": "亮青",
+          "hex": "#00F9E5",
+          "rgb": [
+            0,
+            249,
+            229
+          ],
+          "key": "terminal.ansiBrightCyan",
+          "source": "colors"
+        },
+        {
+          "role": "terminal.ansiBrightWhite",
+          "name": "亮白",
+          "hex": "#FBFBFB",
+          "rgb": [
+            251,
+            251,
+            251
+          ],
+          "key": "terminal.ansiBrightWhite",
+          "source": "colors"
+        }
+      ]
+    }
+  ],
+  "all_colors": [
+    {
+      "hex": "#AAAAAA",
+      "count": 54,
+      "sample_keys": [
+        "selection.background",
+        "activityBar.activeBackground",
+        "activityBar.activeBorder",
+        "activityBar.foreground",
+        "activityBarBadge.background"
+      ]
+    },
+    {
+      "hex": "#C5C5CB",
+      "count": 42,
+      "sample_keys": [
+        "descriptionForeground",
+        "disabledForeground",
+        "button.secondaryForeground",
+        "charts.foreground",
+        "charts.lines"
+      ]
+    },
+    {
+      "hex": "#28A9FF",
+      "count": 39,
+      "sample_keys": [
+        "charts.blue",
+        "debugConsole.infoForeground",
+        "debugIcon.continueForeground",
+        "debugIcon.stepBackForeground",
+        "debugIcon.stepIntoForeground"
+      ]
+    },
+    {
+      "hex": "#FFB638",
+      "count": 34,
+      "sample_keys": [
+        "charts.yellow",
+        "debugConsole.warningForeground",
+        "diffEditor.move.border",
+        "diffEditor.moveActive.border",
+        "editorBracketHighlight.foreground1"
+      ]
+    },
+    {
+      "hex": "#D62C2C",
+      "count": 32,
+      "sample_keys": [
+        "errorForeground",
+        "charts.red",
+        "debugConsole.errorForeground",
+        "debugIcon.breakpointCurrentStackframeForeground",
+        "debugIcon.breakpointDisabledForeground"
+      ]
+    },
+    {
+      "hex": "#000000",
+      "count": 30,
+      "sample_keys": [
+        "contrastActiveBorder",
+        "contrastBorder",
+        "diffEditor.insertedTextBorder",
+        "diffEditor.removedTextBorder",
+        "diffEditor.unchangedRegionShadow"
+      ]
+    },
+    {
+      "hex": "#060607",
+      "count": 26,
+      "sample_keys": [
+        "activityBar.border",
+        "commandCenter.border",
+        "debugExceptionWidget.border",
+        "diffEditor.border",
+        "editorGroup.border"
+      ]
+    },
+    {
+      "hex": "#AAAAB3",
+      "count": 24,
+      "sample_keys": [
+        "foreground",
+        "icon.foreground",
+        "commandCenter.activeForeground",
+        "editorCodeLens.foreground",
+        "editorInlayHint.background"
+      ]
+    },
+    {
+      "hex": "#141417",
+      "count": 22,
+      "sample_keys": [
+        "breadcrumb.background",
+        "commandCenter.background",
+        "editor.background",
+        "editorGroupHeader.noTabsBackground",
+        "editorGutter.background"
+      ]
+    },
+    {
+      "hex": "#202025",
+      "count": 21,
+      "sample_keys": [
+        "breadcrumbPicker.background",
+        "commandCenter.activeBackground",
+        "debugExceptionWidget.background",
+        "diffEditor.diagonalFill",
+        "editorGutter.commentRangeForeground"
+      ]
+    },
+    {
+      "hex": "#50505A",
+      "count": 20,
+      "sample_keys": [
+        "activityBar.dropBorder",
+        "activityBarTop.dropBorder",
+        "commandCenter.foreground",
+        "editor.foldPlaceholderForeground",
+        "editorIndentGuide.activeBackground1"
+      ]
+    },
+    {
+      "hex": "#42DD76",
+      "count": 19,
+      "sample_keys": [
+        "charts.green",
+        "debugIcon.restartForeground",
+        "debugIcon.startForeground",
+        "diffEditorOverview.insertedForeground",
+        "editorGutter.addedBackground"
+      ]
+    },
+    {
+      "hex": "#E66DFF",
+      "count": 13,
+      "sample_keys": [
+        "charts.purple",
+        "editorBracketHighlight.foreground2",
+        "scmGraph.foreground2",
+        "statusBarItem.offlineBackground",
+        "terminal.ansiBrightMagenta"
+      ]
+    },
+    {
+      "hex": "#FF7135",
+      "count": 11,
+      "sample_keys": [
+        "charts.orange",
+        "notificationsWarningIcon.foreground",
+        "token:support.module.elm,entity.other.inherited-class.python",
+        "token:entity.name.package.go,variable.language.this",
+        "token:source.diff punctuation.definition.range.diff,source.diff meta.diff.range.unified"
+      ]
+    },
+    {
+      "hex": "#0F0F11",
+      "count": 10,
+      "sample_keys": [
+        "activityBar.background",
+        "activityBarBadge.foreground",
+        "badge.foreground",
+        "editorGroupHeader.tabsBackground",
+        "editorMarkerNavigation.background"
+      ]
+    },
+    {
+      "hex": "#A95EFF",
+      "count": 10,
+      "sample_keys": [
+        "editorBracketHighlight.foreground4",
+        "scmGraph.historyItemBaseRefColor",
+        "token:entity.name.type,support.type",
+        "token:source.elm storage.type",
+        "token:entity.name.tag.other.html,entity.name.tag support.class.component"
+      ]
+    },
+    {
+      "hex": "#14E5D4",
+      "count": 8,
+      "sample_keys": [
+        "editorBracketHighlight.foreground5",
+        "scmGraph.foreground4",
+        "statusBarItem.remoteBackground",
+        "terminal.ansiCyan",
+        "token:storage,meta.var.expr storage.type"
+      ]
+    },
+    {
+      "hex": "#2C2C32",
+      "count": 8,
+      "sample_keys": [
+        "button.secondaryHoverBackground",
+        "editorSuggestWidget.selectedBackground",
+        "editorWidget.border",
+        "inlineChat.border",
+        "inlineChatInput.border"
+      ]
+    },
+    {
+      "hex": "#FF478D",
+      "count": 7,
+      "sample_keys": [
+        "editorBracketHighlight.foreground6",
+        "scmGraph.foreground5",
+        "token:variable,variable.language",
+        "token:source.elm constant.type-constructor",
+        "token:support.variable.liquid,support.class.liquid"
+      ]
+    },
+    {
+      "hex": "#1A1A1E",
+      "count": 4,
+      "sample_keys": [
+        "dropdown.background",
+        "dropdown.listBackground",
+        "input.background",
+        "peekViewResult.background"
+      ]
+    },
+    {
+      "hex": "#1B1B1F",
+      "count": 4,
+      "sample_keys": [
+        "editorStickyScrollHover.background",
+        "peekViewEditorStickyScroll.background",
+        "quickInput.background",
+        "terminalStickyScrollHover.background"
+      ]
+    },
+    {
+      "hex": "#19191C",
+      "count": 3,
+      "sample_keys": [
+        "editorSuggestWidget.background",
+        "inlineChatInput.background",
+        "panelSectionHeader.background"
+      ]
+    },
+    {
+      "hex": "#383840",
+      "count": 3,
+      "sample_keys": [
+        "list.activeSelectionBackground",
+        "list.hoverBackground",
+        "list.inactiveSelectionBackground"
+      ]
+    },
+    {
+      "hex": "#EFEFEF",
+      "count": 3,
+      "sample_keys": [
+        "list.hoverForeground",
+        "menu.selectionForeground",
+        "quickInputList.focusForeground"
+      ]
+    },
+    {
+      "hex": "#080809",
+      "count": 2,
+      "sample_keys": [
+        "titleBar.activeBackground",
+        "titleBar.inactiveBackground"
+      ]
+    },
+    {
+      "hex": "#0D0D0E",
+      "count": 2,
+      "sample_keys": [
+        "diffEditor.unchangedCodeBackground",
+        "diffEditor.unchangedRegionBackground"
+      ]
+    },
+    {
+      "hex": "#121214",
+      "count": 2,
+      "sample_keys": [
+        "panel.background",
+        "terminal.background"
+      ]
+    },
+    {
+      "hex": "#1C9D47",
+      "count": 2,
+      "sample_keys": [
+        "inlineEdit.gutterIndicator.successfulBackground",
+        "inlineEdit.gutterIndicator.successfulBorder"
+      ]
+    },
+    {
+      "hex": "#1D1D22",
+      "count": 2,
+      "sample_keys": [
+        "peekViewEditor.background",
+        "peekViewEditorGutter.background"
+      ]
+    },
+    {
+      "hex": "#31EE70",
+      "count": 2,
+      "sample_keys": [
+        "diffEditor.insertedLineBackground",
+        "diffEditor.insertedTextBackground"
+      ]
+    },
+    {
+      "hex": "#3B3B3D",
+      "count": 2,
+      "sample_keys": [
+        "dropdown.border",
+        "input.border"
+      ]
+    },
+    {
+      "hex": "#43434E",
+      "count": 2,
+      "sample_keys": [
+        "focusBorder",
+        "inlineChatInput.focusBorder"
+      ]
+    },
+    {
+      "hex": "#565656",
+      "count": 2,
+      "sample_keys": [
+        "keybindingLabel.border",
+        "keybindingLabel.bottomBorder"
+      ]
+    },
+    {
+      "hex": "#777777",
+      "count": 2,
+      "sample_keys": [
+        "inlineEdit.gutterIndicator.secondaryBackground",
+        "inlineEdit.gutterIndicator.secondaryBorder"
+      ]
+    },
+    {
+      "hex": "#B7D175",
+      "count": 2,
+      "sample_keys": [
+        "scmGraph.foreground3",
+        "token:entity.name.type"
+      ]
+    },
+    {
+      "hex": "#D18400",
+      "count": 2,
+      "sample_keys": [
+        "inlineEdit.gutterIndicator.primaryBackground",
+        "inlineEdit.gutterIndicator.primaryBorder"
+      ]
+    },
+    {
+      "hex": "#E2E2E2",
+      "count": 2,
+      "sample_keys": [
+        "button.foreground",
+        "extensionButton.foreground"
+      ]
+    },
+    {
+      "hex": "#E91919",
+      "count": 2,
+      "sample_keys": [
+        "diffEditor.removedLineBackground",
+        "diffEditor.removedTextBackground"
+      ]
+    },
+    {
+      "hex": "#FFFFFF",
+      "count": 2,
+      "sample_keys": [
+        "button.border",
+        "button.separator"
+      ]
+    },
+    {
+      "hex": "#00F9E5",
+      "count": 1,
+      "sample_keys": [
+        "terminal.ansiBrightCyan"
+      ]
+    },
+    {
+      "hex": "#030000",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.errorForeground"
+      ]
+    },
+    {
+      "hex": "#0A0A0C",
+      "count": 1,
+      "sample_keys": [
+        "sideBarStickyScroll.background"
+      ]
+    },
+    {
+      "hex": "#212123",
+      "count": 1,
+      "sample_keys": [
+        "debugToolBar.background"
+      ]
+    },
+    {
+      "hex": "#21FE6B",
+      "count": 1,
+      "sample_keys": [
+        "terminal.ansiBrightGreen"
+      ]
+    },
+    {
+      "hex": "#25252A",
+      "count": 1,
+      "sample_keys": [
+        "button.secondaryBackground"
+      ]
+    },
+    {
+      "hex": "#2E2E31",
+      "count": 1,
+      "sample_keys": [
+        "statusBar.debuggingBackground"
+      ]
+    },
+    {
+      "hex": "#373741",
+      "count": 1,
+      "sample_keys": [
+        "editorLineNumber.foreground"
+      ]
+    },
+    {
+      "hex": "#382300",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.warningForeground"
+      ]
+    },
+    {
+      "hex": "#3C3C3E",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.hoverBackground"
+      ]
+    },
+    {
+      "hex": "#3D3020",
+      "count": 1,
+      "sample_keys": [
+        "textPreformat.background"
+      ]
+    },
+    {
+      "hex": "#3EEEE0",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.remoteHoverBackground"
+      ]
+    },
+    {
+      "hex": "#42424A",
+      "count": 1,
+      "sample_keys": [
+        "terminal.ansiBrightBlack"
+      ]
+    },
+    {
+      "hex": "#434346",
+      "count": 1,
+      "sample_keys": [
+        "activityBarTop.inactiveForeground"
+      ]
+    },
+    {
+      "hex": "#474753",
+      "count": 1,
+      "sample_keys": [
+        "activityBar.inactiveForeground"
+      ]
+    },
+    {
+      "hex": "#4F4F5C",
+      "count": 1,
+      "sample_keys": [
+        "quickInputList.focusBackground"
+      ]
+    },
+    {
+      "hex": "#5A006D",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.offlineForeground"
+      ]
+    },
+    {
+      "hex": "#5B5B69",
+      "count": 1,
+      "sample_keys": [
+        "inputOption.activeBackground"
+      ]
+    },
+    {
+      "hex": "#606064",
+      "count": 1,
+      "sample_keys": [
+        "input.placeholderForeground"
+      ]
+    },
+    {
+      "hex": "#898989",
+      "count": 1,
+      "sample_keys": [
+        "keybindingLabel.foreground"
+      ]
+    },
+    {
+      "hex": "#929293",
+      "count": 1,
+      "sample_keys": [
+        "editorLineNumber.activeForeground"
+      ]
+    },
+    {
+      "hex": "#A2A2A2",
+      "count": 1,
+      "sample_keys": [
+        "menu.foreground"
+      ]
+    },
+    {
+      "hex": "#A5A5A8",
+      "count": 1,
+      "sample_keys": [
+        "statusBar.debuggingForeground"
+      ]
+    },
+    {
+      "hex": "#B3C87E",
+      "count": 1,
+      "sample_keys": [
+        "token:string.quoted.docstring.multi.python,string.quoted.double.block.python punctuation.definition.string.end.python"
+      ]
+    },
+    {
+      "hex": "#DE5757",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.errorHoverBackground"
+      ]
+    },
+    {
+      "hex": "#EFA0FF",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.offlineHoverBackground"
+      ]
+    },
+    {
+      "hex": "#FBFBFB",
+      "count": 1,
+      "sample_keys": [
+        "terminal.ansiBrightWhite"
+      ]
+    },
+    {
+      "hex": "#FC0606",
+      "count": 1,
+      "sample_keys": [
+        "terminal.ansiBrightRed"
+      ]
+    },
+    {
+      "hex": "#FFC96B",
+      "count": 1,
+      "sample_keys": [
+        "statusBarItem.warningHoverBackground"
+      ]
+    }
+  ],
+  "hex_list": [
+    "#141417",
+    "#0F0F11",
+    "#121214",
+    "#202025",
+    "#1A1A1E",
+    "#AAAAB3",
+    "#6D6D71",
+    "#49494D",
+    "#E2E2E2",
+    "#060607",
+    "#43434E",
+    "#0E0E11",
+    "#202024",
+    "#28A9FF",
+    "#414143",
+    "#38383A",
+    "#FFB638",
+    "#D62C2C",
+    "#42DD76",
+    "#FF7135",
+    "#E66DFF",
+    "#50505A",
+    "#A95EFF",
+    "#FF478D",
+    "#5B5B5F",
+    "#C5C5CB",
+    "#14E5D4",
+    "#42424A",
+    "#FC0606",
+    "#21FE6B",
+    "#00F9E5",
+    "#FBFBFB"
+  ]
+}

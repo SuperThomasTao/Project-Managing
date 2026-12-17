@@ -1,0 +1,330 @@
+{
+  "appliedAt": "20261108-193435",
+  "items": [
+    {
+      "composerId": "e968c1b3-aaea-4379-95d6-daf5b85b853d",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "5b4d469c-de16-460a-afad-cb33ee22e12d",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "5ff4aea0-941c-492b-9c8a-b480cafb7c8a",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "af2a0d15-1c26-4a11-902a-de3e6ca5c048",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "76ca84a3-0185-4acf-9e0a-a5ca35296cec",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "b22391e3-829c-4f52-a8aa-7ad380f10057",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "5f808f34-ab90-40ab-92d0-07027b5cd42c",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "662648ff-8d76-49dd-82b8-83c378576c30",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "cbd70fee-3103-4768-b802-b33d547e4e81",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "19f82be7-a3bd-46af-b7ca-5cce9934b3f5",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "e1435098-288f-4cdf-ab5a-274bca14d1fc",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "422bf4db-2042-475a-b043-c4adac2a167f",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    },
+    {
+      "composerId": "513ce16d-6350-4c3e-b3af-3bddb6452acc",
+      "from": {
+        "id": "a0ff0e8e0c5586c50708dc1e69d395e1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor",
+          "path": "/d:/My File/Cursor",
+          "scheme": "file"
+        }
+      },
+      "to": {
+        "id": "63860c9d762a419551402755cf5fa7a1",
+        "uri": {
+          "$mid": 1,
+          "fsPath": "d:\\My File\\Cursor Project\\Job\\LD_RG4F1",
+          "_sep": 1,
+          "external": "file:///d%3A/My%20File/Cursor%20Project/Job/LD_RG4F1",
+          "path": "/d:/My File/Cursor Project/Job/LD_RG4F1",
+          "scheme": "file"
+        }
+      }
+    }
+  ]
+}

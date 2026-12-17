@@ -1,0 +1,12 @@
+.env
+.env.local
+config/apis.json
+*.pyc
+__pycache__/
+*.log
+.DS_Store
+Thumbs.db
+.cache/
+node_modules/
+snapshots/
+runs/

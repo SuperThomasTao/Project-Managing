@@ -1,0 +1,1236 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+跨项目全局 Harness 调度器（Stage 1 骨架）
+
+用法:
+    python run_worker.py --task T01 --adapter mock [--project <根目录>]
+    python run_worker.py --task T01 --adapter api [--api <API名>] [--project <根目录>]
+    python run_worker.py --plan [--task T01] [--project <根目录>]
+    python run_worker.py --list-apis
+    python run_worker.py --rollback T01 [--project <根目录>]
+
+设计说明:
+- 外置状态：SPEC.md / TASKS.md / PROGRESS.md 统一在 <项目>/docs/harness/。
+- 可插拔执行器：Mock（默认，干跑）/ HttpApi / Cli，通过 --adapter 切换。
+- 双模型自评审（P1）：任务块写 `评审：<API名>` 后，验收通过还会交给该 API 复审
+  （回包首行 PASS / FAIL: 原因）；FAIL 时原因回灌执行AI 重跑，最多重试 MAX_RETRY 次。
+- 调度模式：单模型（默认）/ 双模型（执行+评审）/ 指定模型（`执行器：` 或 --api）。
+  `--plan` 只打印派工计划，不执行任何任务。
+- 执行前自动对任务涉及的文件做快照（Harness AI/snapshots/<项目>/<任务>_<时间>/），--rollback 可还原。
+- 必须通过 TASKS 声明的 `验收` 命令后，才自动把 TASKS 改为 [x] 并写入 PROGRESS。
+
+本脚本只用 Python 标准库，零外部依赖。
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Optional, Tuple
+
+TASK_LINE_RE = re.compile(r"^-\s*\[([ x])\]\s*(T\d+)\b(.*)$")
+MAX_RETRY = 2
+
+# ── 注入与截断上限（字符数）───────────────────────────────────────────
+# 决策：早期 1200/1500 是随手定的保守值，会把长技能/教训库/回灌的尾部静默切掉，
+# 且不打印任何提示——人为硬指标导致内容丢失的直接原因。
+# 以下常量是“自动续传的单片上限”：一片太长时，超出部分不再丢弃，而是自动
+# 分片接力注入（API 用多轮消息，CLI 写成交接文件让 agent 自行读取），内容一字不漏。
+# 决策记录：MD/01-需求与决策/注入上限放宽与可见截断_20261217.md
+LIMIT_SPEC = 8000
+LIMIT_AGENTS = 8000
+LIMIT_LESSONS = 6000
+LIMIT_SKILL_EACH = 8000
+LIMIT_EXAMPLE_EACH = 6000
+LIMIT_FEEDBACK = 6000
+LIMIT_TOOL_RESULT = 16000
+LIMIT_EXTRAS_TOTAL = 40000     # 超过此值只打印提醒，不再截断
+CLI_INLINE_MAX = 4000          # CLI 提示词内直接内联上限；超长写成交接文件
+
+HARNESS_ROOT = Path(__file__).resolve().parent.parent
+
+
+class HarnessError(Exception):
+    pass
+
+
+def now_str() -> str:
+    return dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def stamp() -> str:
+    return dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+class Paths:
+    def __init__(self, project_root: Path):
+        self.root = project_root.resolve()
+        self.harness = self.root / "docs" / "harness"
+        self.spec = self.harness / "SPEC.md"
+        self.tasks = self.harness / "TASKS.md"
+        self.progress = self.harness / "PROGRESS.md"
+
+    def snapshot_dir(self, task_id: str) -> Path:
+        return HARNESS_ROOT / "snapshots" / self.root.name / f"{task_id}_{stamp()}"
+
+
+def read_text(p: Path) -> str:
+    return p.read_text(encoding="utf-8")
+
+
+def find_task_block(tasks_text: str, task_id: str) -> str:
+    lines = tasks_text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        m = TASK_LINE_RE.match(line)
+        if m and m.group(2) == task_id:
+            if m.group(1) == "x":
+                raise HarnessError(f"任务 {task_id} 已经是 [x]，无需重复执行。")
+            start = i
+            break
+    if start is None:
+        raise HarnessError(f"TASKS.md 中找不到未完成的任务 {task_id}。")
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if TASK_LINE_RE.match(lines[j]):
+            end = j
+            break
+    return "\n".join(lines[start:end])
+
+
+def pending_task_blocks(tasks_text: str) -> list:
+    """解析 TASKS.md 中全部未完成（[ ]）任务块，返回 [(任务ID, 块文本)]。"""
+    out = []
+    cur_id, cur = None, []
+
+    def flush():
+        nonlocal cur_id, cur
+        if cur_id and cur:
+            out.append((cur_id, "\n".join(cur)))
+        cur_id, cur = None, []
+
+    for line in tasks_text.splitlines():
+        m = TASK_LINE_RE.match(line)
+        if m:
+            flush()
+            if m.group(1) == " ":
+                cur_id, cur = m.group(2), [line]
+        elif cur_id:
+            cur.append(line)
+    flush()
+    return out
+
+
+def resolve_mode(task_block: str, cli_api: Optional[str]) -> str:
+    """调度模式：dual=双模型（执行+评审）/ designated=指定模型 / single=单模型。"""
+    if review_api_of(task_block):
+        return "dual"
+    if (parse_task_field(task_block, "执行器") or "").strip() or cli_api:
+        return "designated"
+    return "single"
+
+
+def print_plan(paths: Paths, task_id: Optional[str], adapter_name: str, cli_api: Optional[str]) -> int:
+    """--plan：只打印派工计划（谁执行、谁评审、兜底链、隔离、验收），不执行任何任务。"""
+    registry = None
+    if adapter_name == "api":
+        try:
+            registry = ApiRegistry.load()
+        except HarnessError as exc:
+            print(f"[plan] 警告：API 注册表不可用（{exc}），执行者信息将不完整。")
+    pending = pending_task_blocks(read_text(paths.tasks))
+    if task_id:
+        pending = [(tid, blk) for tid, blk in pending if tid == task_id]
+        if not pending:
+            print(f"[plan] 任务 {task_id} 不存在或已完成 [x]。")
+            return 1
+    if not pending:
+        print("[plan] 没有未完成的任务。")
+        return 0
+    print(f"[plan] 项目：{paths.root.name} | 适配器：{adapter_name}（来自 --adapter 或 .env WORKER_BACKEND）")
+    for tid, block in pending:
+        mode = resolve_mode(block, cli_api)
+        mode_cn = {"dual": "双模型（执行+评审）", "designated": "指定模型", "single": "单模型"}[mode]
+        executor = cli_api or (parse_task_field(block, "执行器") or "").strip()
+        if registry is not None:
+            chain = registry.resolve_chain(executor or None)
+            executor_desc = chain[0].name if executor else f"{chain[0].name}（默认）"
+            chain_desc = " → ".join(e.name for e in chain)
+        else:
+            executor_desc = executor or "（默认）"
+            chain_desc = "（cli/mock 通道无 API 兜底链）"
+        reviewer = review_api_of(block) or "无（不启用评审）"
+        iso_raw = (parse_task_field(block, "隔离") or "").strip().lower()
+        isolation = "开（worktree 分支隔离，需已安装 git）" if iso_raw in ("on", "开", "true", "1") else "关（快照兜底）"
+        verify_cmd = parse_task_field(block, "验收") or "（缺失！将按失败处理）"
+        print(f"- {tid} | 模式：{mode_cn}")
+        print(f"    执行者：{executor_desc}    兜底链：{chain_desc}")
+        print(f"    评审者：{reviewer}")
+        print(f"    隔离：{isolation}")
+        print(f"    验收：{verify_cmd}")
+    return 0
+
+
+def parse_task_field(task_block: str, field: str) -> Optional[str]:
+    m = re.search(rf"{field}\s*[:：]\s*([^\n|]*)", task_block)
+    return m.group(1).strip() if m else None
+
+
+REVIEW_OFF_VALUES = {"", "off", "none", "无", "关", "n/a"}
+
+
+def review_api_of(task_block: str) -> Optional[str]:
+    """任务字段「评审：<API名>」。未写或写 off/无/关 时返回 None（单模型模式，不启用评审）。"""
+    raw = (parse_task_field(task_block, "评审") or "").strip()
+    return None if raw.lower() in REVIEW_OFF_VALUES else raw
+
+
+def parse_review_verdict(text: str) -> Tuple[bool, str]:
+    """评审回包首行必须是 PASS 或 FAIL: 原因；格式不符按 FAIL 处理（宁严勿松）。"""
+    first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
+    upper = first.upper()
+    if upper.startswith("PASS"):
+        return True, first
+    if upper.startswith("FAIL"):
+        return False, first
+    return False, f"评审输出格式不符（首行应以 PASS 或 FAIL 开头）：{first[:200]}"
+
+
+def read_optional(p: Path) -> Optional[str]:
+    """读取可选文稿的完整内容（上限与续传由调用处统一处理）。"""
+    if p.exists() and p.is_file():
+        t = read_text(p).strip()
+        return t or None
+    return None
+
+
+def clip(text: str, limit: int, label: str) -> str:
+    """仅用于控制台/存档等“预览”场景的可见截断；注入路径一律用 shard() 自动续传，不丢内容。"""
+    if len(text) <= limit:
+        return text
+    dropped = len(text) - limit
+    print(f"[预览截断] {label} 共 {len(text)} 字，仅显示前 {limit} 字（后 {dropped} 字只影响预览，不影响注入）。")
+    return text[:limit]
+
+
+def shard(text: str, size: int, label: str) -> list:
+    """把一段注入文本切成 ≤size 的片；超过单片时打印 [续传] 警告，
+    后续片带【续传 i/N】标头。与 clip() 的本质区别：不丢内容——剩余部分自动接力注入。"""
+    text = (text or "").strip()
+    if not text:
+        return []
+    if len(text) <= size:
+        return [text]
+    pieces = [text[i:i + size] for i in range(0, len(text), size)]
+    print(f"[续传] {label} 共 {len(text)} 字，超过单片上限 {size}，自动分 {len(pieces)} 片接力注入（内容完整，不丢失）")
+    return [pieces[0]] + [
+        f"【续传 {i}/{len(pieces)}：{label}（接上文，同一份内容）】\n{p}"
+        for i, p in enumerate(pieces[1:], 2)
+    ]
+
+
+def strip_html_comments(text: str) -> str:
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
+
+
+def collect_examples(raw: Optional[str], paths: Paths) -> list:
+    """正例/反例字段：值可以是项目内文件的相对路径，也可以是直接内联的文字；
+    多个之间用 、 或 ; 分隔。文件存在就读文件（更推荐），否则按字面处理。返回完整文本列表。"""
+    if not raw:
+        return []
+    out = []
+    for tok in re.split(r"[、;；]", raw):
+        tok = tok.strip()
+        if not tok:
+            continue
+        p = (paths.root / tok).resolve()
+        try:
+            p.relative_to(paths.root)
+            is_file = p.exists() and p.is_file()
+        except ValueError:
+            is_file = False
+        out.append(f"（来自文件 {tok}）\n{read_text(p).strip()}" if is_file else tok)
+    return out
+
+
+def load_skills(raw: Optional[str], paths: Paths) -> list:
+    """技能包：项目 docs/harness/skills/<名>.md 优先，其次全局 Harness AI/skills/<名>.md。"""
+    if not raw:
+        return []
+    found, missing = [], []
+    for name in re.split(r"[、,，;；]", raw):
+        name = name.strip()
+        if not name:
+            continue
+        for cand in (
+            paths.harness / "skills" / f"{name}.md",
+            HARNESS_ROOT / "skills" / f"{name}.md",
+        ):
+            if cand.exists() and cand.is_file():
+                found.append((name, read_text(cand).strip()))
+                break
+        else:
+            missing.append(name)
+    if missing:
+        print(f"[skills] 未找到技能包：{', '.join(missing)}（查找位置：docs/harness/skills/ 与 Harness AI/skills/）")
+    return found
+
+
+def build_handoff_extras(task_block: str, paths: Paths, feedback: str = "") -> list:
+    """主 AI → 执行 AI 的附加交接包：正例/反例 + 规则文件 + 教训库 + 技能包 + 失败回灌。
+    返回“已分片的注入块列表”：任一块超过单片上限时自动接力续传，不截断、不丢失。"""
+    chunks = []
+    for ex in collect_examples(parse_task_field(task_block, "正例"), paths):
+        chunks += shard(f"【正例（参照此质量与风格）】\n{ex}", LIMIT_EXAMPLE_EACH, "正例")
+    for ex in collect_examples(parse_task_field(task_block, "反例"), paths):
+        chunks += shard(f"【反例（禁止照此写）】\n{ex}", LIMIT_EXAMPLE_EACH, "反例")
+    rules = read_optional(paths.root / "AGENTS.md")
+    if rules:
+        chunks += shard(f"【项目规则文件 AGENTS.md（必须遵守）】\n{rules}", LIMIT_AGENTS, "AGENTS.md 规则文件")
+    for label, p in (
+        ("全局教训库", HARNESS_ROOT / "LESSONS.md"),
+        ("项目教训库", paths.harness / "LESSONS.md"),
+    ):
+        t = read_optional(p)
+        if t:
+            t = strip_html_comments(t)
+            if t:
+                chunks += shard(f"【{label}（过往踩坑经验，必须遵守）】\n{t}", LIMIT_LESSONS, label)
+    for name, body in load_skills(parse_task_field(task_block, "技能"), paths):
+        chunks += shard(f"【技能包：{name}】\n{body}", LIMIT_SKILL_EACH, f"技能包 {name}")
+    if feedback:
+        chunks += shard(f"【上一次尝试失败反馈（必须针对它修复）】\n{feedback}", LIMIT_FEEDBACK, "失败回灌")
+    total = sum(len(c) for c in chunks)
+    if total > LIMIT_EXTRAS_TOTAL:
+        print(f"[续传] 交接包共 {total} 字，超过警戒线 {LIMIT_EXTRAS_TOTAL}；不会截断，已分 {len(chunks)} 片注入（建议思考AI 考虑拆分任务）")
+    return chunks
+
+
+def snapshot_files(paths: Paths, task_id: str, files_str: Optional[str]) -> Optional[Path]:
+    if not files_str or files_str.strip() in {"", "无", "N/A", "n/a", "无/"}:
+        return None
+    tokens = re.split(r"[、;,；\s]+", files_str.strip())
+    snap_dir = paths.snapshot_dir(task_id)
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for tok in tokens:
+        src = (paths.root / tok).resolve()
+        if src.exists() and src.is_file():
+            shutil.copy2(src, snap_dir / src.name)
+            copied += 1
+    print(f"[snapshot] 已备份 {copied} 个文件到 {snap_dir}")
+    return snap_dir
+
+
+def rollback(paths: Paths, task_id: str) -> None:
+    base = HARNESS_ROOT / "snapshots" / paths.root.name
+    if not base.exists():
+        raise HarnessError(f"找不到任务 {task_id} 的快照目录，无法回滚。")
+    matches = sorted([d for d in base.iterdir() if d.is_dir() and d.name.startswith(f"{task_id}_")])
+    if not matches:
+        raise HarnessError(f"找不到任务 {task_id} 的快照，无法回滚。")
+    snap_dir = matches[-1]
+    restored = 0
+    for src in snap_dir.iterdir():
+        dst = paths.root / src.name
+        shutil.copy2(src, dst)
+        restored += 1
+    print(f"[rollback] 已从 {snap_dir} 还原 {restored} 个文件。")
+
+
+class BaseAdapter:
+    name = "base"
+
+    def __init__(self, api_name: Optional[str] = None):
+        self.api_name = api_name
+
+    def run(self, task_id: str, task_block: str, spec_text: str, paths: Paths, feedback: str = "") -> Tuple[bool, str]:
+        raise NotImplementedError
+
+
+class MockAdapter(BaseAdapter):
+    name = "mock"
+
+    def run(self, task_id: str, task_block: str, spec_text: str, paths: Paths, feedback: str = "") -> Tuple[bool, str]:
+        prompt = (
+            f"[MockExecutor] 项目：{paths.root.name}\n"
+            f"任务：{task_id}\n"
+            f"SPEC 约束（前 {LIMIT_SPEC} 字）：\n{spec_text[:LIMIT_SPEC]}...\n"
+            f"任务详情：\n{task_block}\n\n"
+            "（Mock 模式：不联网、不修改业务代码，仅模拟执行器返回成功）"
+        )
+        extras = build_handoff_extras(task_block, paths, feedback)
+        if extras:
+            preview = "\n\n".join(extras)
+            prompt += f"\n\n[将注入的交接包（共 {len(extras)} 片 / {len(preview)} 字，此处仅预览前 800 字）]\n{clip(preview, 800, 'Mock 交接包预览')}"
+        print(prompt)
+        return True, "Mock 执行器已按任务步骤完成模拟修改；未实际写入业务代码。"
+
+
+class ApiEntry:
+    """一条已注册的 API 执行AI（worker）。
+
+    设计（对应需求 2/3/4）：
+    - 多执行AI：config/apis.json 可挂任意多条 API，一条任务只派给一个执行AI。
+    - 无感替换：协议统一为 OpenAI 兼容；换执行AI=改本条目或沿 fallback 链自动降级，任务文件零改动。
+    - 命名：id 是稳定机器键；name 是默认人读名，可自由重命名（旧名放进 aliases 后旧引用仍生效）。
+    - Key 不进本文件：只登记环境变量名（api_key_env），真实 Key 在 Harness AI/.env。
+    """
+
+    def __init__(self, data: dict, source: str = "config/apis.json"):
+        self.source = source
+        data = data or {}
+        self.id = str(data.get("id") or "").strip()
+        self.name = str(data.get("name") or self.id).strip()
+        if not self.name:
+            raise HarnessError(f"apis 配置中有条目缺少 id/name：{data}")
+        self.aliases = [str(a).strip() for a in (data.get("aliases") or []) if str(a).strip()]
+        self.protocol = (str(data.get("protocol") or "openai-chat")).strip().lower()
+        self.base_url = str(data.get("base_url") or "").strip().rstrip("/")
+        self.model = str(data.get("model") or "").strip()
+        self.api_key = str(data.get("api_key") or "").strip()
+        self.api_key_env = str(data.get("api_key_env") or "").strip()
+        self.thinking = str(data.get("thinking") or "enabled").strip().lower()
+        try:
+            self.timeout = int(data.get("timeout") or 120)
+        except (TypeError, ValueError):
+            self.timeout = 120
+        # 输出约束（都可选）：温度、最大输出、停止词（最多 4 个）、输出格式（json/text）
+        self.temperature = data.get("temperature", None)
+        self.max_tokens = data.get("max_tokens", None)
+        self.stop = [str(s) for s in (data.get("stop") or []) if str(s).strip()]
+        self.response_format = str(data.get("response_format") or "").strip().lower()
+        self.fallback = str(data.get("fallback") or "").strip() or None
+        self.enabled = bool(data.get("enabled", True))
+        self.notes = str(data.get("notes") or "")
+
+    def key_names(self) -> list:
+        return [self.id, self.name] + self.aliases
+
+    def matches(self, token: str) -> bool:
+        t = token.strip().lower()
+        return bool(t) and any(t == k.lower() for k in self.key_names())
+
+    def resolve_key(self) -> str:
+        # 两种填法二选一：
+        # 1) api_key 直接写在 apis.json 本条目里（最简单）
+        # 2) api_key_env 填环境变量名，真实 Key 放 .env
+        key = self.api_key
+        if not key and self.api_key_env:
+            key = os.environ.get(self.api_key_env, "").strip()
+        if not key:
+            where = (
+                f"在 apis.json 该条目填 api_key，或在 Harness AI/.env 写 {self.api_key_env}=..."
+                if self.api_key_env
+                else "在 apis.json 该条目填 api_key"
+            )
+            raise HarnessError(f"API「{self.name}」缺少 Key：请{where}。")
+        return key
+
+
+class ApiRegistry:
+    """多 API 注册表：命名/多手/替换逻辑全在这里，Key 仍只在 .env。"""
+
+    def __init__(self, entries: list, default: Optional[str], source: str):
+        self.entries = entries
+        self.default = default or (entries[0].name if entries else None)
+        self.source = source
+
+    @classmethod
+    def load(cls) -> "ApiRegistry":
+        cfg_path = HARNESS_ROOT / "config" / "apis.json"
+        if cfg_path.exists():
+            try:
+                data = json.loads(read_text(cfg_path))
+            except json.JSONDecodeError as exc:
+                raise HarnessError(f"config/apis.json 不是合法 JSON：{exc}")
+            raw = data.get("apis") or []
+            entries = [ApiEntry(item, str(cfg_path)) for item in raw]
+            if not entries:
+                raise HarnessError("config/apis.json 里没有任何 API 条目。")
+            names = [k.lower() for e in entries for k in e.key_names()]
+            dup = {n for n in names if names.count(n) > 1}
+            if dup:
+                raise HarnessError(f"config/apis.json 存在重复的名称/别名：{sorted(dup)}")
+            return cls(entries, data.get("default"), str(cfg_path))
+
+        # 兼容旧模式：没有 apis.json 时按 ARK_* 环境变量合成一条
+        if os.environ.get("ARK_API_KEY", "").strip():
+            legacy = ApiEntry(
+                {
+                    "id": "api1",
+                    "name": "ark-env",
+                    "base_url": os.environ.get("ARK_BASE_URL") or "https://ark.cn-beijing.volces.com/api/v3",
+                    "model": os.environ.get("ARK_MODEL") or "doubao-seed-2-1-lite-260915",
+                    "api_key_env": "ARK_API_KEY",
+                    "thinking": os.environ.get("ARK_THINKING") or "enabled",
+                    "timeout": os.environ.get("ARK_TIMEOUT") or 120,
+                },
+                source=".env（兼容模式）",
+            )
+            return cls([legacy], "ark-env", "环境变量（兼容模式，建议迁移到 config/apis.json）")
+        raise HarnessError(
+            "没有任何 API 可用：请创建 Harness AI/config/apis.json 并登记至少一条 API"
+            "（fields: id/name/base_url/model/api_key）。"
+        )
+
+    def find(self, token: Optional[str]) -> Optional[ApiEntry]:
+        if not token:
+            return None
+        for e in self.entries:
+            if e.matches(token):
+                return e
+        return None
+
+    def default_entry(self) -> ApiEntry:
+        e = self.find(self.default)
+        if e:
+            return e
+        enabled = [x for x in self.entries if x.enabled]
+        if not enabled:
+            raise HarnessError("所有 API 条目都被 enabled=false 禁用。")
+        return enabled[0]
+
+    def resolve_chain(self, requested: Optional[str]) -> list:
+        """请求名 → 主用条目 → 沿 fallback 组成兜底链（去重、跳过禁用）。"""
+        entry = self.find(requested)
+        if entry is None and requested:
+            print(f"[api] 注册表中找不到「{requested}」，改用默认 API「{self.default_entry().name}」")
+            entry = self.default_entry()
+        elif entry is None:
+            entry = self.default_entry()
+        chain, seen = [], set()
+        cur = entry
+        while cur is not None and cur.id not in seen:
+            seen.add(cur.id)
+            if cur.enabled:
+                chain.append(cur)
+            cur = self.find(cur.fallback) if cur.fallback else None
+        if not chain:
+            raise HarnessError(f"API「{entry.name}」及其兜底链全部被禁用。")
+        return chain
+
+    def describe(self) -> str:
+        lines = [f"API 注册表：{self.source}（默认：{self.default}）"]
+        for e in self.entries:
+            flag = "启用" if e.enabled else "禁用"
+            fb = f" → fallback:{e.fallback}" if e.fallback else ""
+            if e.api_key:
+                keyinfo = "Key 已在 apis.json 内填写"
+            elif e.api_key_env:
+                has = "已配置" if os.environ.get(e.api_key_env, "").strip() else "未配置"
+                keyinfo = f"Key 走 .env 变量 {e.api_key_env}（{has}）"
+            else:
+                keyinfo = "Key 未填（运行会报错提示）"
+            lines.append(
+                f"- {e.name}  [id={e.id}]  {flag}  model={e.model}{fb}\n"
+                f"    别名：{', '.join(e.aliases) or '（无）'}  {keyinfo}\n"
+                f"    说明：{e.notes or '（无）'}"
+            )
+            extra = []
+            if e.temperature is not None:
+                extra.append(f"temperature={e.temperature}")
+            if e.max_tokens is not None:
+                extra.append(f"max_tokens={e.max_tokens}")
+            if e.stop:
+                extra.append(f"stop={e.stop}")
+            if e.response_format:
+                extra.append(f"response_format={e.response_format}")
+            if extra:
+                lines.append("    输出约束：" + " ".join(extra))
+        return "\n".join(lines)
+
+
+def _mcp_module():
+    """按需导入同目录的 mcp_client 模块（独立文件，保持 run_worker 可读）。"""
+    try:
+        import mcp_client
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import mcp_client
+    return mcp_client
+
+
+class HttpApiAdapter(BaseAdapter):
+    """文本型执行器：按注册表选择 API（任务字段「执行器」或 --api），
+    调用 OpenAI 兼容 /chat/completions；失败沿 fallback 链自动降级（无感替换）。
+    增强能力：
+    - 交接包注入：正例/反例/AGENTS.md/教训库/技能包/失败回灌（build_handoff_extras）
+    - 输出约束：stop / temperature / max_tokens / response_format（任务字段或 apis.json）
+    - MCP 工具循环：任务字段「工具：on 或 服务器名」时挂载 config/mcp.json 的工具
+    回包文字写入任务声明的 `交付物：<相对路径>`，落盘由本适配器完成，验收仍由调度器统一执行。"""
+
+    name = "api"
+    last_usage: Optional[dict] = None
+    last_api: Optional[str] = None
+    MAX_TOOL_ROUNDS = 8
+
+    @staticmethod
+    def _strip_fence(text: str) -> str:
+        """仅当整段输出被一层 ``` 代码块包裹时剥掉外层围栏。"""
+        t = text.strip()
+        if t.startswith("```") and t.endswith("```") and t.count("```") == 2:
+            lines = t.splitlines()
+            if len(lines) >= 2:
+                return "\n".join(lines[1:-1]).strip()
+        return t
+
+    @staticmethod
+    def _task_stop(task_block: str) -> list:
+        raw = parse_task_field(task_block, "停止词") or ""
+        return [s.strip() for s in re.split(r"[,，、;；]", raw) if s.strip()]
+
+    @staticmethod
+    def _task_format(task_block: str) -> str:
+        return (parse_task_field(task_block, "输出格式") or "").strip().lower()
+
+    def _payload(self, entry: ApiEntry, messages: list, tools: list, task_block: str) -> dict:
+        payload = {"model": entry.model, "messages": messages}
+        if entry.thinking in ("disabled", "enabled", "auto"):
+            payload["thinking"] = {"type": entry.thinking}
+        if entry.temperature is not None:
+            payload["temperature"] = entry.temperature
+        if entry.max_tokens is not None:
+            payload["max_tokens"] = entry.max_tokens
+        fmt = self._task_format(task_block) or entry.response_format
+        if fmt == "json":
+            payload["response_format"] = {"type": "json_object"}
+        elif fmt == "text":
+            payload["response_format"] = {"type": "text"}
+        stops = list(entry.stop) + self._task_stop(task_block)
+        if stops:
+            payload["stop"] = stops[:4]
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        return payload
+
+    def _post(self, entry: ApiEntry, key: str, payload: dict):
+        """单次请求；返回 (True, data) 或 (False, 错误说明)。"""
+        req = urllib.request.Request(
+            f"{entry.base_url}/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json; charset=utf-8",
+            },
+            method="POST",
+        )
+        print(
+            f"[api] 使用「{entry.name}」POST {entry.base_url}/chat/completions "
+            f"model={entry.model} thinking={entry.thinking}（timeout {entry.timeout}s）"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=entry.timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")[:400]
+            hints = {
+                401: "鉴权失败（Key 错/失效）",
+                404: "模型不存在或未开通（检查 model / 控制台开通）",
+                429: "限流（TPM/RPM）或余额不足",
+                400: "请求体不合法（检查字段/编码）",
+            }
+            return False, f"API HTTP {e.code}：{hints.get(e.code, '请求失败')}；响应：{body}"
+        except Exception as e:  # 网络异常等
+            return False, f"API 调用异常：{type(e).__name__} {e}"
+        try:
+            return True, json.loads(raw)
+        except json.JSONDecodeError:
+            return False, f"API 响应不是合法 JSON：{raw[:400]}"
+
+    def _init_tools(self, task_block: str, paths: Paths):
+        """按任务字段「工具：」挂载 MCP 工具。返回 (clients, tool_map, tools_payload)。"""
+        raw = (parse_task_field(task_block, "工具") or "").strip()
+        if not raw or raw.lower() in ("off", "无", "none"):
+            return [], {}, []
+        cfg_path = HARNESS_ROOT / "config" / "mcp.json"
+        if not cfg_path.exists():
+            print("[mcp] 任务要求工具，但没有 config/mcp.json，跳过工具挂载。")
+            return [], {}, []
+        try:
+            servers_cfg = (json.loads(read_text(cfg_path)) or {}).get("servers") or {}
+        except json.JSONDecodeError as exc:
+            print(f"[mcp] config/mcp.json 不是合法 JSON：{exc}")
+            return [], {}, []
+        tokens = [t for t in re.split(r"[,，、;；\s]+", raw) if t]
+        if any(t.lower() == "on" for t in tokens):
+            chosen = [n for n, c in servers_cfg.items() if c.get("enabled", False)]
+        else:
+            chosen = []
+            for t in tokens:
+                if t in servers_cfg and servers_cfg[t].get("enabled", False):
+                    chosen.append(t)
+                else:
+                    print(f"[mcp] 服务器「{t}」不存在或未启用，跳过。")
+        mc = _mcp_module()
+        clients, tool_map, tools_payload, used = [], {}, [], set()
+        for name in chosen:
+            c = servers_cfg.get(name) or {}
+            cli = None
+            try:
+                cli = mc.MCPClient(
+                    name,
+                    c.get("command", ""),
+                    c.get("args") or [],
+                    cwd=str(paths.root),
+                    env_extra=c.get("env") or {},
+                )
+                cli.start()
+                tool_list = cli.list_tools()
+            except Exception as e:
+                print(f"[mcp] 服务器「{name}」启动失败：{type(e).__name__} {e}")
+                if cli is not None:
+                    cli.close()
+                continue
+            clients.append(cli)
+            for t in tool_list:
+                orig = str(t.get("name") or "tool")
+                fname = re.sub(r"[^a-zA-Z0-9_-]", "_", f"{name}__{orig}")[:64]
+                while fname in used:
+                    fname = fname[:60] + "_x"
+                used.add(fname)
+                tool_map[fname] = (cli, orig)
+                tools_payload.append(
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": fname,
+                            "description": (t.get("description") or "")[:512],
+                            "parameters": t.get("inputSchema") or {"type": "object", "properties": {}},
+                        },
+                    }
+                )
+            print(f"[mcp] 已连接「{name}」，可用工具 {len(tool_list)} 个")
+        return clients, tool_map, tools_payload
+
+    def run(self, task_id: str, task_block: str, spec_text: str, paths: Paths, feedback: str = "") -> Tuple[bool, str]:
+        deliverable = parse_task_field(task_block, "交付物")
+        if not deliverable:
+            raise HarnessError(
+                "api 适配器需要在任务里声明「交付物：<相对路径>」；"
+                "文本型执行器不会自己写文件，由本适配器按该路径落盘。"
+            )
+        target = (paths.root / deliverable).resolve()
+        try:
+            target.relative_to(paths.root)
+        except ValueError:
+            raise HarnessError(f"交付物路径越出项目根目录：{deliverable}")
+
+        registry = ApiRegistry.load()
+        requested = self.api_name or parse_task_field(task_block, "执行器")
+        chain = registry.resolve_chain(requested)
+
+        system = "你是执行AI（worker）。严格只输出任务要求的最终内容，不寒暄、不解释、不使用代码块包裹整体。"
+        spec_shards = shard(spec_text, LIMIT_SPEC, "SPEC 节选")
+        user = (
+            f"【当前任务 {task_id}】\n{task_block}\n\n"
+            f"【SPEC 约束（节选）】\n{spec_shards[0] if spec_shards else '（无）'}\n\n"
+            f"请直接输出要写入 `{deliverable}` 的完整文件内容。"
+        )
+        extras = build_handoff_extras(task_block, paths, feedback)
+        if extras:
+            user += "\n\n" + extras[0]
+        messages_base = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        # 自动续传：SPEC 与交接包超出单片上限的余量作为后续消息接力注入，不丢内容
+        for s in spec_shards[1:]:
+            messages_base.append({"role": "user", "content": s})
+        for c in extras[1:]:
+            messages_base.append({"role": "user", "content": c})
+        fmt = self._task_format(task_block)
+        if fmt == "json":
+            messages_base.append({"role": "user", "content": "【输出格式约束】只输出一个合法 JSON 对象，不要输出任何解释或其他文字。"})
+        elif fmt == "text":
+            messages_base.append({"role": "user", "content": "【输出格式约束】输出纯文本，不要使用 Markdown 代码块包裹。"})
+
+        clients, tool_map, tools_payload = self._init_tools(task_block, paths)
+        errors = []
+        try:
+            for idx, entry in enumerate(chain):
+                try:
+                    key = entry.resolve_key()
+                except HarnessError as exc:
+                    errors.append(f"[{entry.name}] {exc}")
+                    if idx + 1 < len(chain):
+                        print(f"[api] 「{entry.name}」不可用，降级到兜底「{chain[idx + 1].name}」")
+                    continue
+
+                messages = [dict(m) for m in messages_base]
+                content = ""
+                failed: Optional[str] = None
+                mantissa_usage = None
+                resp_model = entry.model
+
+                for _round in range(self.MAX_TOOL_ROUNDS):
+                    payload = self._payload(entry, messages, tools_payload, task_block)
+                    ok_call, data = self._post(entry, key, payload)
+                    if not ok_call:
+                        failed = data
+                        break
+                    mantissa_usage = data.get("usage") or mantissa_usage
+                    resp_model = data.get("model") or entry.model
+                    choices = data.get("choices") or []
+                    msg = (choices[0].get("message") if choices else None) or {}
+                    tool_calls = msg.get("tool_calls") or []
+                    if tool_calls and tools_payload:
+                        messages.append(
+                            {
+                                "role": "assistant",
+                                "content": msg.get("content") or None,
+                                "tool_calls": tool_calls,
+                            }
+                        )
+                        for tc in tool_calls:
+                            fn = tc.get("function") or {}
+                            fname = str(fn.get("name") or "")
+                            raw_args = str(fn.get("arguments") or "{}")
+                            try:
+                                args = json.loads(raw_args) if raw_args.strip() else {}
+                            except json.JSONDecodeError:
+                                args = {}
+                            hit = tool_map.get(fname)
+                            if hit is None:
+                                result = f"未知工具：{fname}"
+                            else:
+                                tool_cli, orig_name = hit
+                                try:
+                                    result = tool_cli.call_tool(orig_name, args)
+                                except Exception as e:
+                                    result = f"[工具调用失败] {type(e).__name__} {e}"
+                            print(f"[mcp] 工具 {fname} 已执行（返回 {len(result)} 字符）")
+                            result_pieces = shard(result, LIMIT_TOOL_RESULT, f"工具 {fname} 返回")
+                            messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": str(tc.get("id") or ""),
+                                    "content": result_pieces[0],
+                                }
+                            )
+                            # 工具返回超长：余量作为续传消息，不丢失输出
+                            for p_ in result_pieces[1:]:
+                                messages.append(
+                                    {
+                                        "role": "user",
+                                        "content": f"【工具 {fname} 返回续（接上文）】\n{p_}",
+                                    }
+                                )
+                        continue
+                    content = str(msg.get("content") or "").strip()
+                    break
+
+                if failed is not None:
+                    errors.append(f"[{entry.name}] {failed}")
+                elif not content:
+                    errors.append(f"[{entry.name}] API 返回空内容；model={resp_model}")
+                else:
+                    self.last_usage = mantissa_usage
+                    self.last_api = entry.name
+                    text = self._strip_fence(content)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(text + "\n", encoding="utf-8")
+                    summary = (
+                        f"api={entry.name} model={resp_model}（来自回包） delivery={deliverable} "
+                        f"usage={json.dumps(self.last_usage, ensure_ascii=False)}\n"
+                        f"回执（前 200 字）：{text[:200]}"
+                    )
+                    return True, summary
+
+                if idx + 1 < len(chain):
+                    print(f"[api] 「{entry.name}」失败，自动降级到兜底「{chain[idx + 1].name}」")
+        finally:
+            for c in clients:
+                c.close()
+
+        return False, "；".join(errors) if errors else "API 兜底链为空或全部被禁用。"
+
+
+class CliAdapter(BaseAdapter):
+    name = "cli"
+    last_usage: Optional[dict] = None
+
+    def _build_base_cmd(self) -> list:
+        exe = os.environ.get("HARNESS_CLI_PATH", "").strip()
+        if exe:
+            return [exe]
+        versions = Path.home() / ".local" / "share" / "cursor-agent" / "versions"
+        if versions.exists():
+            found = sorted(versions.glob("*/dist-package/index.js"))
+            if found:
+                pkg = found[-1].parent
+                node = pkg / "node.exe"
+                if node.exists():
+                    return [str(node), str(found[-1])]
+        for cand in ("agent", "cursor-agent"):
+            hit = shutil.which(cand)
+            if hit:
+                return [hit]
+        raise HarnessError(
+            "找不到 Cursor CLI（agent）。请先安装 Cursor CLI（Windows 包解压到 ~/.local/share/cursor-agent/versions/<版本>/），"
+            "或在 .env 中设置 HARNESS_CLI_PATH 指向 agent 可执行文件。"
+        )
+
+    def run(self, task_id: str, task_block: str, spec_text: str, paths: Paths, feedback: str = "") -> Tuple[bool, str]:
+        base = self._build_base_cmd()
+        model = (os.environ.get("HARNESS_CLI_MODEL") or "auto").strip()
+        timeout_s = int(os.environ.get("HARNESS_CLI_TIMEOUT") or "600")
+        files_str = parse_task_field(task_block, "目标文件") or "（未声明，禁止创建新文件）"
+
+        spec_shards = shard(spec_text, LIMIT_SPEC, "SPEC 节选")
+        extras = build_handoff_extras(task_block, paths, feedback)
+        prompt = (
+            f"你是 Harness 执行器（无人值守非交互模式）。项目根目录：{paths.root}\n\n"
+            f"【SPEC 约束（节选）】\n{spec_shards[0] if spec_shards else '（无）'}\n\n"
+            f"【当前任务 {task_id}】\n{task_block}\n\n"
+            "【执行要求】\n"
+            f"1. 只完成上面这一条任务；只允许修改或创建这些文件：{files_str}。禁止改动其他文件。\n"
+            "2. 不要运行验收命令，不要编辑 TASKS.md / PROGRESS.md；验收与勾选由调度器完成。\n"
+            "3. 完成后用一句话说明实际改动。"
+        )
+        # 自动续传：CLI 提示词走命令行参数（Windows 有长度上限），超长部分完整写成交接文件，由 agent 自己读取
+        handoff_file = None
+        handoff_parts = spec_shards[1:] + extras
+        if handoff_parts:
+            joined = "\n\n".join(handoff_parts)
+            if len(joined) > CLI_INLINE_MAX:
+                handoff_file = paths.root / ".harness" / f"handoff_{task_id}_{stamp()}.md"
+                handoff_file.parent.mkdir(parents=True, exist_ok=True)
+                handoff_file.write_text(joined, encoding="utf-8")
+                prompt += (
+                    f"\n\n【附加交接包（完整内容在交接文件中）】共 {len(joined)} 字，"
+                    f"已写入 `{handoff_file.relative_to(paths.root).as_posix()}`。"
+                    "开始执行前必须先完整读取该文件，并严格遵守其中全部规则、正例/反例、教训与技能要求。"
+                )
+                print(f"[续传] 交接包共 {len(joined)} 字（超过内联上限 {CLI_INLINE_MAX}），已写入 {handoff_file}，由 agent 自行读取")
+            else:
+                prompt += "\n\n" + joined
+        fmt = (parse_task_field(task_block, "输出格式") or "").strip().lower()
+        if fmt == "json":
+            prompt += "\n\n【输出格式约束】交付文件内容必须是合法 JSON。"
+        cmd = base + [
+            "-p", prompt,
+            "--model", model,
+            "--output-format", "json",
+            "--force", "--trust",
+            "--workspace", str(paths.root),
+        ]
+        print(f"[cli] 调用：{base[0]} --model {model} --workspace {paths.root}（timeout {timeout_s}s）")
+        try:
+            proc = subprocess.run(
+                cmd,
+                shell=False, cwd=str(paths.root),
+                capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=timeout_s,
+            )
+        except subprocess.TimeoutExpired:
+            return False, f"Cursor CLI 执行超时（>{timeout_s}s），已终止。"
+        finally:
+            if handoff_file is not None:
+                try:
+                    handoff_file.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+        out = (proc.stdout or "").strip()
+        err = (proc.stderr or "").strip()
+        payload = None
+        for line in out.splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    payload = json.loads(line)
+                    break
+                except json.JSONDecodeError:
+                    continue
+        if payload is None:
+            tail = (out or err)[-800:]
+            return False, f"Cursor CLI 未返回可解析 JSON（退出码 {proc.returncode}）。输出尾部：\n{tail}"
+
+        self.last_usage = payload.get("usage")
+        result_text = (payload.get("result") or "").strip()
+        ok = (not payload.get("is_error", True)) and proc.returncode == 0
+        summary = (
+            f"model={model} session={payload.get('session_id')} "
+            f"duration={payload.get('duration_ms')}ms "
+            f"usage={json.dumps(self.last_usage, ensure_ascii=False)}\n"
+            f"回执：{result_text[:500]}"
+        )
+        return ok, summary
+
+
+ADAPTERS = {"mock": MockAdapter, "api": HttpApiAdapter, "cli": CliAdapter}
+
+
+def run_review(review_api: str, task_id: str, task_block: str, spec_text: str, paths: Paths, verify_out: str) -> Tuple[bool, str, Optional[dict], Optional[str]]:
+    """双模型自评审的评审环节：把任务 + SPEC + 验收输出 + 交付物交给独立 API 复审。
+    回包首行 PASS → 通过；FAIL: 原因 → 失败（原因回灌执行AI 重跑）。
+    返回 (passed, verdict, usage, 实际评审API名)。"""
+    registry = ApiRegistry.load()
+    chain = registry.resolve_chain(review_api)
+
+    contents = []
+    deliverable = parse_task_field(task_block, "交付物")
+    if deliverable:
+        p = (paths.root / deliverable).resolve()
+        if p.exists() and p.is_file():
+            contents.append((deliverable, read_text(p)))
+    for tok in re.split(r"[、;,；\s]+", parse_task_field(task_block, "目标文件") or ""):
+        tok = tok.strip()
+        if not tok or tok in {"无", "N/A", "n/a"}:
+            continue
+        p = (paths.root / tok).resolve()
+        if p.exists() and p.is_file() and all(name != tok for name, _ in contents):
+            contents.append((tok, read_text(p)))
+    if not contents:
+        return False, "评审失败：找不到可评审的交付物文件（任务需声明 交付物： 或 目标文件：）", None, None
+
+    system = (
+        "你是评审AI（reviewer），与执行AI 相互独立，只做质量裁决，不修改任何文件。"
+        "严格对照任务要求与 SPEC 审查交付物。第一行必须只输出 PASS 或 `FAIL: 原因`（一行写完），"
+        "通过后可在后续行补充简短意见；发现问题必须判 FAIL。"
+    )
+    spec_shards = shard(spec_text, LIMIT_SPEC, "SPEC 节选（评审用）")
+    file_shards = []
+    for name, body in contents:
+        file_shards += shard(f"（文件 {name}）\n{body}", LIMIT_SPEC, f"评审交付物 {name}")
+    user = (
+        f"【待评审任务 {task_id}】\n{task_block}\n\n"
+        f"【SPEC 约束（节选）】\n{spec_shards[0] if spec_shards else '（无）'}\n\n"
+        f"【验收命令输出】\n{(verify_out or '（无）').strip()[-2000:]}\n\n"
+        f"【交付物内容】\n{file_shards[0] if file_shards else '（空）'}"
+    )
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    for s in spec_shards[1:] + file_shards[1:]:
+        messages.append({"role": "user", "content": s})
+
+    reviewer = HttpApiAdapter()
+    errors = []
+    for entry in chain:
+        try:
+            key = entry.resolve_key()
+        except HarnessError as exc:
+            errors.append(f"[{entry.name}] {exc}")
+            continue
+        payload = {"model": entry.model, "messages": messages}
+        if entry.thinking in ("disabled", "enabled", "auto"):
+            payload["thinking"] = {"type": entry.thinking}
+        if entry.max_tokens is not None:
+            payload["max_tokens"] = entry.max_tokens
+        ok_call, data = reviewer._post(entry, key, payload)
+        if not ok_call:
+            errors.append(f"[{entry.name}] {data}")
+            continue
+        choices = data.get("choices") or []
+        msg = (choices[0].get("message") if choices else None) or {}
+        content = str(msg.get("content") or "").strip()
+        if not content:
+            errors.append(f"[{entry.name}] 评审返回空内容")
+            continue
+        passed, verdict = parse_review_verdict(content)
+        return passed, verdict, data.get("usage"), entry.name
+    return False, "；".join(errors) if errors else "评审兜底链为空", None, None
+
+
+def run_verify(command: str, cwd: Path) -> Tuple[int, str]:
+    print(f"[verify] 执行：{command}")
+    result = subprocess.run(command, shell=True, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    out = (result.stdout or "") + (result.stderr or "")
+    print(out)
+    return result.returncode, out
+
+
+def append_progress(paths: Paths, task_id: str, ok: bool, files_str: str, output: str, note: str) -> None:
+    section = (
+        f"\n### {now_str()} — {task_id}\n"
+        f"- 状态：{'通过' if ok else '失败'}\n"
+        f"- 改动文件：{files_str or '无'}\n"
+        f"- 校验输出：{output.strip()[:800]}\n"
+        f"- 备注：{note}\n"
+    )
+    with paths.progress.open("a", encoding="utf-8") as f:
+        f.write(section)
+
+
+def tick_task(paths: Paths, task_id: str) -> None:
+    text = read_text(paths.tasks)
+    pattern = re.compile(rf"^(-\s*)\[ \]\s*({re.escape(task_id)}\b.*)$", re.M)
+    new_text, count = pattern.subn(r"\1[x] \2", text, count=1)
+    if count == 0:
+        raise HarnessError(f"TASKS.md 中未找到可勾选的任务 {task_id}。")
+    paths.tasks.write_text(new_text, encoding="utf-8")
+
+
+def load_env(*env_paths: Path) -> None:
+    for p in env_paths:
+        if not p.exists():
+            continue
+        for raw in read_text(p).splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.split("#", 1)[0].strip()
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="跨项目全局 Harness 调度器（Stage 1）")
+    ap.add_argument("--task", required=False, help="任务 ID，如 T01")
+    ap.add_argument("--adapter", default=None, choices=["mock", "api", "cli"], help="执行器后端（缺省读 .env 的 WORKER_BACKEND，否则 mock）")
+    ap.add_argument("--api", default=None, help="执行本任务的 API 名称/别名（覆盖任务字段「执行器」与默认 API）")
+    ap.add_argument("--plan", action="store_true", help="只打印派工计划（执行者/评审者/兜底链/隔离/验收），不执行任务")
+    ap.add_argument("--list-apis", action="store_true", help="列出 config/apis.json 中注册的所有 API 后退出")
+    ap.add_argument("--project", default=".", help="目标项目根目录（默认当前目录）")
+    ap.add_argument("--rollback", metavar="TASK_ID", help="回滚指定任务的最新快照")
+    args = ap.parse_args()
+
+    paths = Paths(Path(args.project))
+    load_env(HARNESS_ROOT / ".env", paths.root / ".env")
+
+    if args.list_apis:
+        try:
+            print(ApiRegistry.load().describe())
+        except HarnessError as exc:
+            print(f"[错误] {exc}")
+            return 1
+        return 0
+    if args.plan:
+        if not paths.tasks.exists():
+            print(f"[错误] 缺失状态文件：{paths.tasks}")
+            return 1
+        plan_adapter = (args.adapter or os.environ.get("WORKER_BACKEND") or "mock").strip()
+        if plan_adapter not in ADAPTERS:
+            print(f"[错误] 未知适配器：{plan_adapter}（可选 mock/api/cli）")
+            return 1
+        return print_plan(paths, args.task, plan_adapter, args.api)
+    for f in (paths.spec, paths.tasks, paths.progress):
+        if not f.exists():
+            print(f"[错误] 缺失状态文件：{f}")
+            return 1
+
+    if args.rollback:
+        rollback(paths, args.rollback)
+        return 0
+
+    task_id = args.task
+    if not task_id:
+        print("[错误] --task 是必填参数（--rollback 时除外）。")
+        return 1
+
+    spec_text = read_text(paths.spec)
+    tasks_text = read_text(paths.tasks)
+    task_block = find_task_block(tasks_text, task_id)
+
+    files_str = parse_task_field(task_block, "目标文件")
+    verify_cmd = parse_task_field(task_block, "验收")
+    mode = resolve_mode(task_block, args.api)
+    review_target = review_api_of(task_block)
+    review_info = None
+
+    snapshot_files(paths, task_id, files_str)
+
+    adapter_name = (args.adapter or os.environ.get("WORKER_BACKEND") or "mock").strip()
+    if adapter_name not in ADAPTERS:
+        print(f"[错误] 未知适配器：{adapter_name}（可选 mock/api/cli）")
+        return 1
+    adapter_cls = ADAPTERS[adapter_name]
+    adapter = adapter_cls(args.api)
+
+    last_output = ""
+    ok = False
+    feedback = ""
+    for attempt in range(1, MAX_RETRY + 1):
+        print(f"[run] 适配器：{adapter.name} | 模式：{mode} | 第 {attempt}/{MAX_RETRY} 次尝试")
+        try:
+            adapter_ok, summary = adapter.run(task_id, task_block, spec_text, paths, feedback)
+        except HarnessError as exc:
+            print(f"[错误] {exc}")
+            return 1
+        print(f"[执行器返回] {summary}")
+        last_output = summary
+
+        if not adapter_ok:
+            feedback = f"上一次执行失败：{summary}"
+            print(f"[run] 第 {attempt} 次执行器返回失败")
+            continue
+
+        if not verify_cmd:
+            feedback = "任务未声明验收命令，无法通过门禁；请检查 TASKS.md。"
+            print("[verify] 任务未声明验收命令，按失败处理（门禁要求每条任务必须有验收）")
+            continue
+
+        rc, out = run_verify(verify_cmd, paths.root)
+        last_output += "\n[校验输出]\n" + out
+        if rc != 0:
+            deadline_fb = out.strip()
+            feedback = (
+                f"验收命令 `{verify_cmd}` 退出码 {rc}，输出如下；请针对报错修复，直到验收通过：\n{deadline_fb}"
+            )
+            print(f"[verify] 第 {attempt} 次校验未通过，退出码 {rc}（失败输出将回灌给下一次尝试）")
+            continue
+
+        if review_target:
+            print(f"[review] 验收通过，交给评审AI「{review_target}」复审（执行者与评审者相互独立）")
+            r_ok, r_verdict, r_usage, r_api = run_review(review_target, task_id, task_block, spec_text, paths, out)
+            review_info = {"api": r_api or review_target, "verdict": r_verdict, "usage": r_usage}
+            last_output += f"\n[评审 {review_info['api']}] {r_verdict}"
+            print(f"[review] 评审裁决（{review_info['api']}）：{r_verdict}")
+            if r_ok:
+                ok = True
+                break
+            feedback = f"评审AI「{review_info['api']}」未通过：{r_verdict}。请按评审意见修复交付物后重新交付。"
+            print("[review] 评审未通过，原因将回灌给执行AI 重跑")
+            continue
+
+        ok = True
+        break
+
+    if ok:
+        tick_task(paths, task_id)
+        append_progress(paths, task_id, True, files_str or "", last_output, "调度器自动勾选 [x]")
+        status = "pass"
+    else:
+        append_progress(paths, task_id, False, files_str or "", last_output, f"连续 {MAX_RETRY} 次未通过（验收/评审），等待思考AI 处理")
+        status = "fail"
+
+    runs_dir = HARNESS_ROOT / "runs" / paths.root.name
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    record_path = runs_dir / f"{task_id}_{stamp()}.json"
+    record_path.write_text(
+        json.dumps(
+            {
+                "task": task_id,
+                "adapter": adapter.name,
+                "mode": mode,
+                "api": getattr(adapter, "last_api", None),
+                "executor": getattr(adapter, "last_api", None) or adapter.name,
+                "reviewer": (review_info or {}).get("api"),
+                "review": review_info,
+                "project": str(paths.root),
+                "status": status,
+                "usage": getattr(adapter, "last_usage", None),
+                "finished_at": now_str(),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    print(f"[完成] 任务 {task_id} {'通过' if ok else '失败'}，记录已写入 {record_path}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
