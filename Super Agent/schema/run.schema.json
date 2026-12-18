@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "super-agent/run.schema.json",
+  "title": "Harness 运行审计记录（runs/<project>/<task>_<stamp>.json）",
+  "type": "object",
+  "required": ["task", "adapter", "project", "status", "finished_at"],
+  "properties": {
+    "task": { "type": "string", "pattern": "^T\\d+$" },
+    "adapter": { "enum": ["mock", "api", "cli", "codex"] },
+    "mode": { "type": "string" },
+    "api": { "type": ["string", "null"] },
+    "executor": { "type": ["string", "null"] },
+    "reviewer": { "type": ["string", "null"] },
+    "review": { "type": ["object", "null"] },
+    "isolation": { "type": ["object", "null"] },
+    "project": { "type": "string" },
+    "status": { "enum": ["pass", "fail", "canceled", "queued"] },
+    "usage": {
+      "type": ["object", "null"],
+      "properties": {
+        "input_tokens": { "type": "integer" },
+        "cached_input_tokens": { "type": "integer" },
+        "cache_write_input_tokens": { "type": "integer" },
+        "output_tokens": { "type": "integer" },
+        "reasoning_output_tokens": { "type": "integer" }
+      }
+    },
+    "lane": { "type": ["string", "null"] },
+    "attempts": { "type": "integer", "minimum": 1 },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "verify_cmd": { "type": ["string", "null"] },
+    "verify_rc": { "type": ["integer", "null"] },
+    "events_path": { "type": ["string", "null"] },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "kind", "bytes", "sha256"],
+        "properties": {
+          "path": { "type": "string" },
+          "kind": { "type": "string" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string" }
+        }
+      }
+    },
+    "error_kind": { "enum": [null, "burst", "quota", "verify", "merge", "timeout", "crash"] },
+    "backoff_count": { "type": "integer", "minimum": 0 },
+    "finished_at": { "type": "string" }
+  },
+  "additionalProperties": true
+}

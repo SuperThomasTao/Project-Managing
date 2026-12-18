@@ -31,3 +31,24 @@ __pycache__/
 Thumbs.db
 .cache/
 node_modules/
+
+# DSH 桥接：本机密钥与日志
+Super Agent/dsh/API密钥.md
+Super Agent/dsh/bridge*.log
+Super Agent/dsh/_bridge_test.py
+Super Agent/dsh/_probe_*.py
+
+# ===== Super Agent（2026-12-19 开白名单）=====
+!/Super Agent/
+# lane 目录含明文 auth.json（API Key），绝不入库
+Super Agent/lanes/
+# 探针实验仓库与原始事件流（体积大、无复用价值）
+Super Agent/probe/lab*/
+Super Agent/probe/*.jsonl
+# DSH 密钥、备份配置、日志、调试脚本与截图
+Super Agent/dsh/API密钥.md
+Super Agent/dsh/backup/
+Super Agent/dsh/bridge*.log
+Super Agent/dsh/_*
+Super Agent/dsh/*.png
+Super Agent/dsh/*.jpg

@@ -1,0 +1,1 @@
+已将四问理解写入 `Super Agent/probe/codex-understanding.md`；结论是路线图方向刚好，但要一次做对还需补齐环境凭据、数据/命令契约和量化验收标准三类信息。

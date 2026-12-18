@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Agent · 收官进度</title>
+<style>
+  :root {
+    --bg: #0e0f13; --panel: #15171d; --panel-2: #1b1e26; --line: #262a35;
+    --ink: #e8e6f0; --muted: #8a8fa4; --dim: #5d6376;
+    --done: #6ee7b7; --part: #fbbf24; --todo: #4b5563;
+    --p0: #a78bfa; --p1: #60a5fa; --p2: #94a3b8;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 15px/1.6 "Inter", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    background-image:
+      radial-gradient(900px 500px at 12% -8%, rgba(167,139,250,.14), transparent 65%),
+      radial-gradient(700px 420px at 92% 4%, rgba(96,165,250,.10), transparent 60%);
+    background-repeat: no-repeat;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 48px 28px 64px; }
+
+  header { display: flex; align-items: center; gap: 28px; padding-bottom: 34px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; }
+  h1 { font-size: 30px; margin: 0 0 8px; letter-spacing: -.02em; font-weight: 650; }
+  .sub { margin: 0; color: var(--muted); font-size: 14px; max-width: 46ch; }
+  .ring { margin-left: auto; flex: 0 0 auto; display: grid; place-items: center; position: relative; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .val { position: absolute; text-align: center; }
+  .ring .val b { display: block; font-size: 27px; letter-spacing: -.03em; }
+  .ring .val span { font-size: 10px; color: var(--dim); letter-spacing: .16em; }
+
+  .legend { display: flex; gap: 18px; font-size: 12px; color: var(--muted); margin: 0 0 22px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; vertical-align: 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 20px;
+    display: flex; flex-direction: column; gap: 14px; position: relative; overflow: hidden;
+  }
+  .card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--accent); opacity: .8; }
+  .card.p0 { --accent: var(--p0); } .card.p1 { --accent: var(--p1); } .card.p2 { --accent: var(--p2); }
+  .card h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .01em; display: flex; align-items: baseline; gap: 10px; }
+  .card h2 em { font-style: normal; font-size: 11px; color: var(--dim); letter-spacing: .12em; text-transform: uppercase; }
+  .card .nums { display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
+  .card .nums b { color: var(--ink); font-size: 17px; font-weight: 620; letter-spacing: -.02em; }
+  .bar { height: 7px; border-radius: 99px; background: #23262f; display: flex; overflow: hidden; }
+  .bar span { height: 100%; }
+  .bar .d { background: var(--done); } .bar .p { background: var(--part); }
+
+  ul.tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+  ul.tasks li { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted); }
+  ul.tasks li b { font-weight: 560; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 34px; }
+  ul.tasks li .t { flex: 1; }
+  ul.tasks li .tag { font-size: 10px; letter-spacing: .06em; padding: 1px 7px; border-radius: 99px; border: 1px solid; }
+  .tag.done { color: var(--done); border-color: rgba(110,231,183,.35); background: rgba(110,231,183,.08); }
+  .tag.part { color: var(--part); border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.08); }
+  .tag.todo { color: var(--dim); border-color: #333846; background: rgba(148,163,184,.06); }
+  li.is-todo .t { color: var(--dim); }
+
+  .band {
+    margin-top: 18px; border: 1px solid var(--line); border-radius: var(--radius);
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    padding: 18px 20px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  }
+  .band h3 { margin: 0; font-size: 13px; letter-spacing: .04em; color: var(--muted); font-weight: 560; }
+  .band .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 3px 11px; }
+  .chip.done { color: var(--done); border-color: rgba(110,231,183,.3); }
+
+  .close { margin-top: 26px; }
+  .close h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -.01em; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .step .idx { font-size: 10px; color: var(--dim); letter-spacing: .16em; }
+  .step .name { margin: 6px 0 6px; font-size: 13.5px; font-weight: 560; }
+  .step .why { font-size: 11.5px; color: var(--muted); }
+  .step .est { margin-top: 10px; font-size: 11px; color: var(--p0); letter-spacing: .04em; }
+
+  footer { margin-top: 30px; font-size: 11.5px; color: var(--dim); display: flex; gap: 18px; flex-wrap: wrap; }
+  @media (max-width: 880px) { .grid, .steps { grid-template-columns: 1fr; } header { flex-wrap: wrap; } .ring { margin-left: 0; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <p class="kicker">Super Agent · 2026-12-18</p>
+      <h1>收官进度</h1>
+      <p class="sub">按需求优先级统计：28 条需求，分 P0 / P1 / P2 三档，另有 6 条贯穿性非功能约束。</p>
+    </div>
+    <div class="ring">
+      <svg width="132" height="132" viewBox="0 0 132 132">
+        <circle cx="66" cy="66" r="56" fill="none" stroke="#23262f" stroke-width="11"/>
+        <circle cx="66" cy="66" r="56" fill="none" stroke="url(#g)" stroke-width="11" stroke-linecap="round"
+                stroke-dasharray="351.9" stroke-dashoffset="63"/>
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#6ee7b7"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      <div class="val"><b>82%</b><span>P0 就绪</span></div>
+    </div>
+  </header>
+
+  <div class="legend">
+    <span><i style="background:var(--done)"></i>已完成</span>
+    <span><i style="background:var(--part)"></i>部分完成</span>
+    <span><i style="background:var(--todo)"></i>未开始</span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="band">
+    <h3>贯穿性约束 F1–F6</h3>
+    <div class="chips">
+      <span class="chip done">F1 零依赖</span>
+      <span class="chip done">F2 Windows 优先</span>
+      <span class="chip done">F3 密钥不入库 · 不回显</span>
+      <span class="chip done">F4 快照可回滚</span>
+      <span class="chip done">F5 协议不改</span>
+      <span class="chip done">F6 成本可观测</span>
+    </div>
+    <span class="chip" style="margin-left:auto">注：lane 的 auth.json 为明文落盘，F3 未覆盖磁盘加密</span>
+  </div>
+
+  <section class="close">
+    <h2>离 P0 收官还有 3 项</h2>
+    <div class="steps">
+
+      <div class="step"><div class="idx">01 · A3</div><div class="name">按需爬坡预热</div><div class="why">把人工 ark-warmup 收进调度，超阈值才触发阶梯预热。</div><div class="est">约 1 天</div></div>
+      <div class="step"><div class="idx">02 · B3</div><div class="name">真双 lane 并行实跑</div><div class="why">目前只验过 mock 与单 lane 真跑，并行路径无证据。</div><div class="est">约 0.5 天</div></div>
+      <div class="step"><div class="idx">03 · D2</div><div class="name">看板 diff 预览</div><div class="why">交付物只有文本预览，没有 git diff 视图。</div><div class="est">约 0.5 天</div></div>
+    </div>
+  </section>
+
+  <footer>
+    <span>数据源：需求文档.md（28 条）· PMO/契约与验收.md · PMO/STATUS.md</span>
+    <span>加权口径：完成 = 1，部分 = 0.5</span>
+    <span>P0 加权 9 / 11 = 82%</span>
+  </footer>
+</div>
+
+<script>
+const DATA = [
+  {
+    id: "P0", title: "P0", note: "本期必做", cls: "p0",
+    items: [
+      ["A1", "配额维度实测", "done"], ["A2", "预热并发边界", "done"],
+      ["A3", "按需爬坡预热", "todo"], ["A4", "令牌桶与 lane 排队", "done"],
+      ["A5", "429 自动退避重试", "done"], ["A6", "分流策略落地", "done"],
+      ["B1", "CodexAdapter", "done"], ["B2", "多 lane 配置生成", "done"],
+      ["B3", "并行派工", "part"], ["D1", "Hub 后端", "done"],
+      ["D2", "看板前端", "part"]
+    ]
+  },
+  {
+    id: "P1", title: "P1", note: "本期应做", cls: "p1",
+    items: [
+      ["B4", "结构化回执与成本审计", "done"], ["C1", "DSH 可行性验证", "done"],
+      ["D3", "桌宠常驻壳", "part"], ["D5", "对话查看与回放", "todo"],
+      ["E1", "契约冻结", "done"], ["E2", "存储抽象", "part"],
+      ["E3", "鉴权与绑定配置", "done"], ["E5", "一键打包安装", "done"]
+    ]
+  },
+  {
+    id: "P2", title: "P2", note: "可顺延", cls: "p2",
+    items: [
+      ["C2", "DshAdapter", "part"], ["D4", "语音播报", "part"], ["E4", "远端手操通道", "todo"]
+    ]
+  }
+];
+
+const LABEL = { done: "已完成", part: "部分", todo: "未开始" };
+const grid = document.getElementById("grid");
+
+for (const g of DATA) {
+  const total = g.items.length;
+  const done = g.items.filter(i => i[2] === "done").length;
+  const part = g.items.filter(i => i[2] === "part").length;
+  const todo = total - done - part;
+  const pct = Math.round(((done + part * 0.5) / total) * 100);
+
+  const card = document.createElement("div");
+  card.className = "card " + g.cls;
+  card.innerHTML = `
+    <h2>${g.title} <em>${g.note}</em></h2>
+    <div class="nums">
+      <span>共 <b>${total}</b></span>
+      <span>已完成 <b>${done}</b></span>
+      <span>部分 <b>${part}</b></span>
+      <span>剩余 <b>${todo}</b></span>
+      <span style="margin-left:auto">${pct}%</span>
+    </div>
+    <div class="bar">
+      <span class="d" style="width:${(done / total) * 100}%"></span>
+      <span class="p" style="width:${(part / total) * 100}%"></span>
+    </div>
+    <ul class="tasks">
+      ${g.items.map(([id, name, st]) => `
+        <li class="${st === "todo" ? "is-todo" : ""}">
+          <b>${id}</b><span class="t">${name}</span>
+          <span class="tag ${st}">${LABEL[st]}</span>
+        </li>`).join("")}
+    </ul>`;
+  grid.appendChild(card);
+}
+</script>
+</body>
+</html>

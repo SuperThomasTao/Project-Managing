@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "super-agent/event.schema.json",
+  "title": "Hub SSE 事件信封",
+  "type": "object",
+  "required": ["seq", "ts", "type", "data"],
+  "properties": {
+    "seq": { "type": "integer", "minimum": 1, "description": "单调递增，用于 Last-Event-ID 补发" },
+    "ts": { "type": "string" },
+    "type": {
+      "enum": [
+        "task.update",
+        "run.started",
+        "run.finished",
+        "deliverable.added",
+        "log.append",
+        "queue.changed",
+        "board.changed",
+        "hub.error"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "properties": {
+        "task_id": { "type": "string" },
+        "project": { "type": "string" },
+        "status": { "enum": ["待派", "进行", "验收", "打回", "交付"] },
+        "lane": { "type": ["string", "null"] },
+        "executor": { "type": ["string", "null"] },
+        "attempts": { "type": ["integer", "null"] },
+        "started_at": { "type": ["string", "null"] },
+        "finished_at": { "type": ["string", "null"] },
+        "run_id": { "type": "string" },
+        "usage": { "type": ["object", "null"] },
+        "duration_ms": { "type": ["integer", "null"] },
+        "path": { "type": "string" },
+        "kind": { "type": "string" },
+        "bytes": { "type": "integer" },
+        "sha256": { "type": "string" },
+        "line": { "type": "string" },
+        "queued": { "type": "integer" },
+        "running": { "type": "integer" },
+        "counts": { "type": "object" },
+        "message": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}

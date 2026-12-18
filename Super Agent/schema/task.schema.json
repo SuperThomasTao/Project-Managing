@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "super-agent/task.schema.json",
+  "title": "Hub 任务入参",
+  "type": "object",
+  "required": ["batch_id", "task_id", "project", "executor", "acceptance_cmd"],
+  "properties": {
+    "batch_id": { "type": "string" },
+    "task_id": { "type": "string", "pattern": "^T\\d+$" },
+    "project": { "type": "string", "description": "projects.json 的别名或目录名" },
+    "title": { "type": "string" },
+    "executor": { "enum": ["mock", "api", "cli", "codex"] },
+    "lane": { "type": "string", "description": "凭据与并发槽，映射 $CODEX_HOME/<lane>.config.toml" },
+    "acceptance_cmd": { "type": "string", "minLength": 1, "description": "对应 TASKS.md 的 验收：，不得为空" },
+    "target_files": { "type": "array", "items": { "type": "string" } },
+    "isolation": { "type": "boolean" },
+    "review": { "type": ["string", "null"] },
+    "priority": { "type": "integer", "minimum": 0 },
+    "deps": { "type": "array", "items": { "type": "string" }, "description": "只允许同批次内引用" }
+  },
+  "additionalProperties": false
+}

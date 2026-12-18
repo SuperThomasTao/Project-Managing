@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Agent · 看板</title>
+<style>
+  :root {
+    --bg: #faf4ed; --ink: #575279; --muted: #9893a5; --line: #e5ded4;
+    --card: #fffaf3; --accent: #d7827e; --ok: #56949f; --warn: #ea9d34; --bad: #b4637a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#191724; --ink:#e0def4; --muted:#908caa; --line:#26233a; --card:#1f1d2e; --accent:#ebbcba; --ok:#9ccfd8; --warn:#f6c177; --bad:#eb6f92; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; }
+  h1 { font-size:15px; margin:0; letter-spacing:.5px; font-weight:600; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
+  .dot.live { background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+  .stats { display:flex; gap:18px; margin-left:auto; font-size:12px; color:var(--muted); }
+  .stats b { color:var(--ink); font-weight:600; }
+  main { display:grid; grid-template-columns:repeat(5,minmax(210px,1fr)); gap:12px; padding:16px; align-items:start; }
+  .col { background:color-mix(in srgb, var(--card) 60%, transparent); border:1px solid var(--line); border-radius:10px; padding:10px; min-height:120px; }
+  .col h2 { font-size:12px; margin:0 0 10px; display:flex; justify-content:space-between; color:var(--muted); font-weight:600; letter-spacing:.4px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; cursor:pointer; transition:transform .08s ease, border-color .12s; }
+  .card:hover { transform:translateY(-1px); border-color:var(--accent); }
+  .card .tid { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; }
+  .card .title { font-size:13px; margin:4px 0 6px; }
+  .meta { font-size:11px; color:var(--muted); display:flex; flex-wrap:wrap; gap:8px; }
+  .pill { border:1px solid var(--line); border-radius:99px; padding:0 7px; font-size:10px; }
+  .pill.ok { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 40%,transparent); }
+  .pill.bad { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 40%,transparent); }
+  .pill.warn { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 40%,transparent); }
+  .empty { color:var(--muted); font-size:12px; padding:6px 2px; }
+  aside { position:fixed; right:0; top:0; bottom:0; width:440px; max-width:90vw; background:var(--card); border-left:1px solid var(--line); transform:translateX(100%); transition:transform .18s ease; overflow:auto; padding:18px; z-index:10; }
+  aside.open { transform:none; }
+  aside h3 { margin:0 0 4px; font-size:14px; }
+  aside .close { float:right; cursor:pointer; color:var(--muted); }
+  pre { background:color-mix(in srgb, var(--ink) 6%, transparent); padding:10px; border-radius:8px; overflow:auto; font-size:12px; line-height:1.45; white-space:pre-wrap; word-break:break-word; }
+  .kv { display:grid; grid-template-columns:110px 1fr; gap:4px 10px; font-size:12px; margin:10px 0; }
+  .kv span:nth-child(odd) { color:var(--muted); }
+  .tabs { display:flex; gap:8px; margin:10px 0; }
+  .tabs button { background:none; border:1px solid var(--line); color:var(--ink); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .tabs button.active { border-color:var(--accent); color:var(--accent); }
+  .deliv { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; font-size:12px; }
+  .deliv code { font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>Super Agent</h1>
+  <span id="gen" style="font-size:12px;color:var(--muted)"></span>
+  <div class="stats">
+    <span>任务 <b id="s-tasks">0</b></span>
+    <span>已交付 <b id="s-done">0</b></span>
+    <span>打回 <b id="s-fail">0</b></span>
+    <span>输入 token <b id="s-in">0</b></span>
+    <span>输出 token <b id="s-out">0</b></span>
+  </div>
+</header>
+
+<main id="board"></main>
+
+<aside id="panel">
+  <span class="close" onclick="closePanel()">✕</span>
+  <h3 id="p-title">—</h3>
+  <div id="p-body"></div>
+</aside>
+
+<script>
+const COLS = ["待派", "进行", "验收", "打回", "交付"];
+let TASKS = [];
+let DELIV = new Map();
+
+const fmt = n => (n == null ? "—" : Number(n).toLocaleString("en-US"));
+const short = n => (n == null ? "—" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
+
+async function load() {
+  const [t, d] = await Promise.all([
+    fetch("/api/tasks").then(r => r.json()),
+    fetch("/api/deliverables").then(r => r.json()).catch(() => ({ items: [] })),
+  ]);
+  TASKS = t.tasks || [];
+  DELIV = new Map();
+  for (const it of (d.items || [])) {
+    const k = it.project + "/" + it.task;
+    if (!DELIV.has(k)) DELIV.set(k, []);
+    DELIV.get(k).push(it);
+  }
+  render(t.generated_at);
+}
+
+function render(generatedAt) {
+  const counts = {};
+  let tin = 0, tout = 0, done = 0, fail = 0;
+  for (const t of TASKS) {
+    counts[t.state] = (counts[t.state] || 0) + 1;
+    tin += t.input_tokens || 0;
+    tout += t.output_tokens || 0;
+    if (t.state === "交付") done++;
+    if (t.state === "打回") fail++;
+  }
+  document.getElementById("gen").textContent = generatedAt ? "更新 " + generatedAt.slice(11, 19) : "";
+  document.getElementById("s-tasks").textContent = TASKS.length;
+  document.getElementById("s-done").textContent = done;
+  document.getElementById("s-fail").textContent = fail;
+  document.getElementById("s-in").textContent = short(tin);
+  document.getElementById("s-out").textContent = short(tout);
+
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  for (const col of COLS) {
+    const wrap = document.createElement("div");
+    wrap.className = "col";
+    const items = TASKS.filter(t => t.state === col);
+    wrap.innerHTML = `<h2><span>${col}</span><span>${items.length}</span></h2>`;
+    if (!items.length) {
+      wrap.insertAdjacentHTML("beforeend", '<div class="empty">—</div>');
+    }
+    for (const t of items) {
+      const el = document.createElement("div");
+      el.className = "card";
+      const pills = [];
+      if (t.lane) pills.push(`<span class="pill">${t.lane}</span>`);
+      if (t.attempts > 1) pills.push(`<span class="pill warn">尝试 ${t.attempts}</span>`);
+      if (t.backoff_count) pills.push(`<span class="pill warn">退避 ${t.backoff_count}</span>`);
+      if (t.error_kind) pills.push(`<span class="pill bad">${t.error_kind}</span>`);
+      if (t.verify_rc === 0) pills.push(`<span class="pill ok">验收通过</span>`);
+      else if (t.verify_rc != null) pills.push(`<span class="pill bad">验收 ${t.verify_rc}</span>`);
+      el.innerHTML = `
+        <div class="tid"><span>${t.project} · ${t.task}</span><span>${t.duration_ms ? Math.round(t.duration_ms / 1000) + "s" : ""}</span></div>
+        <div class="title">${escapeHtml(t.title || "")}</div>
+        <div class="meta">${pills.join("")}
+          ${t.input_tokens != null ? `<span>in ${short(t.input_tokens)}</span>` : ""}
+          ${t.artifacts && t.artifacts.length ? `<span>产物 ${t.artifacts.length}</span>` : ""}
+        </div>`;
+      el.onclick = () => openPanel(t);
+      wrap.appendChild(el);
+    }
+    board.appendChild(wrap);
+  }
+}
+
+function openPanel(t) {
+  const panel = document.getElementById("panel");
+  document.getElementById("p-title").textContent = `${t.project} · ${t.task} · ${t.title || ""}`;
+  const arts = DELIV.get(t.project + "/" + t.task) || [];
+  const rows = [
+    ["状态", t.state], ["执行器", t.executor || "—"], ["lane", t.lane || "—"],
+    ["尝试次数", t.attempts ?? "—"], ["耗时", t.duration_ms ? Math.round(t.duration_ms / 1000) + "s" : "—"],
+    ["验收退出码", t.verify_rc ?? "—"], ["错误类别", t.error_kind || "none"],
+    ["退避次数", t.backoff_count ?? 0],
+    ["输入 token", fmt(t.input_tokens)], ["缓存命中", fmt(t.cached_tokens)], ["输出 token", fmt(t.output_tokens)],
+    ["完成时间", t.finished_at || "—"],
+  ];
+  const kv = rows.map(([k, v]) => `<span>${k}</span><span>${escapeHtml(String(v))}</span>`).join("");
+  const acc = t.acceptance ? `<div style="font-size:12px;color:var(--muted);margin-top:8px">验收命令</div><pre>${escapeHtml(t.acceptance)}</pre>` : "";
+  const dl = arts.length
+    ? arts.map(a => `<div class="deliv"><b>${escapeHtml(a.path)}</b> <code>${a.bytes} B · ${a.sha256}</code>${a.preview ? `<pre>${escapeHtml(a.preview.slice(0, 1200))}</pre>` : ""}</div>`).join("")
+    : '<div class="deliv" style="color:var(--muted)">无记录产物</div>';
+  document.getElementById("p-body").innerHTML = `<div class="kv">${kv}</div>${acc}<div style="margin-top:12px;font-size:12px;color:var(--muted)">交付物</div>${dl}`;
+  panel.classList.add("open");
+}
+
+function closePanel() { document.getElementById("panel").classList.remove("open"); }
+function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function connect() {
+  const token = new URLSearchParams(location.search).get("token");
+  const url = "/api/events" + (token ? "?token=" + encodeURIComponent(token) : "");
+  const es = new EventSource(url);
+  es.onopen = () => document.getElementById("dot").classList.add("live");
+  es.onerror = () => document.getElementById("dot").classList.remove("live");
+  es.onmessage = () => { load(); };
+}
+
+load();
+connect();
+setInterval(load, 15000);
+</script>
+</body>
+</html>

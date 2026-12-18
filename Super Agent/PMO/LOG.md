@@ -1,0 +1,179 @@
+# 项目日志 LOG
+
+格式：每条 = 时间 + 做了什么 + 走到哪 + 还差什么 + 新问题。只追加，不改旧条目（更正写新条目并注明"更正"）。
+
+---
+
+## 2026-12-19 03:55 · DSH 走 DeepSeek + CLI 通道打通
+
+- 做了什么：
+  - 桥默认模型改 `deepseek-v4-1-flash-261214`（DeepSeek-V4.1-Flash）；`/api/v3/models` 证实该模型在本 Key 上 200 可用。
+  - 桥加模型解析：请求里的 `model` 命中白名单（doubao-2.2-turbo / doubao-2.1-lite / deepseek-v4-1-flash / coze-2-2-turbo）就用它，否则回落默认；`deepseek-flash` 等旧 id 走别名。这样 DSH 界面选哪个就是哪个。
+  - 新写 `dsh_call.py`：命令行调 DSH 一次对话。自带启动桥、带 `--remote-debugging-port=9222` 拉起 DSH、CDP 点输入框 → 写文本 → 点「发送消息」→ 等 `bridge.log` 出现 `done` → 抽取回复打印。
+  - 开机自启：`Startuprk-bridge.lnk`（pythonw 跑桥，默认 DeepSeek）。
+- 关键证据：
+  - `python dsh_call.py "只回答：3 加 4 等于几？"` → `3 加 4 等于 7。`
+  - 桥日志：`stream model=deepseek-v4-1-flash-261214 msgs=12 tools=59` → `done stream ... in=22309 out=10`
+  - 直连桥指定 `doubao-seed-2-2-turbo-261215` → 200 且返回该模型，说明按请求选模型生效。
+- 踩过的坑（都写在 `dsh/README.md`）：CDP 要 `suppress_origin`；回车不发送、要点 `button[aria-label*="发送"]`；界面卡在插件市场要用 `Page.navigate` 回 `dsh-app://app/`；判定结束看桥日志而不是页面稳定性。
+- 还差什么：C2 尚未接进 `run_worker.py` 适配器层；D5 对话回放、E4 远端手操。
+
+---
+
+## 2026-12-19 01:15 · DSH 接火山方舟：本机协议桥打通（C1 完成）
+
+- 背景：DSH Desktop 已装（`D:\Deepseek Harness\DSH Desktop`，Electron + Cordis 插件体系）。它的 `llm-deepseek` 插件只认 Anthropic Messages。
+- 实测：方舟 `/api/v3/messages` 与 `/api/v3/anthropic/v1/messages` 均 404 → 必须本机转协议。
+- 做了什么：
+  - 新写 `Super Agent/dsh/ark_bridge.py`（零依赖，`127.0.0.1:8788`）：Anthropic Messages → 方舟 OpenAI；含 SSE 事件翻译（`message_start` / `content_block_delta` / `tool_use` 的 `input_json_delta`）、tools / tool_result / tool_choice、图片 base64 内联。
+  - 改写 DSH 的 `profiles/desktop/cordis.patch.yml`：`baseURL: http://127.0.0.1:8788`、模型换成豆包、`thinking: disabled`、`maxTokens: 32768`。原配置备份到 `Super Agent/dsh/backup/`。
+  - 新增 `API密钥.md`（你填 Key）+ `apply-key.ps1`（校验 → 写 `.credentials.yaml` → 重启桥）+ `start-bridge.bat`。
+- 关键证据：
+  - 非流式：`200`，`content:[{type:text,text:"桥接成功"}]`，usage 51/3。
+  - 流式：`200`，10 个 Anthropic 事件按序出现。
+  - 流式工具调用：`tool_use` 块 + `input_json_delta` 拼出 `{"city": "北京"}`，`stop_reason=tool_use`。
+  - `apply-key.ps1` 实跑：校验 `HTTP 200` → 写凭据 → 桥重启 → `/health` `key_present: true`。
+- 走到哪：C1 完成；全局 28 条 → 完成 22 / 部分 3 / 未做 3 = 84%。
+- 还差什么：等你在 `Super Agent/dsh/API密钥.md` 填 Key；C2（DshAdapter 进 Harness）仍未做；D5 对话回放、E4 远端手操。
+- 新问题：I-012（协议不兼容，已用桥规避；桥无鉴权、thinking 丢弃、图片内联）。
+
+---
+---
+
+## 2026-12-19 00:43 · P0 收官：B3 真双 lane 并行 + D2 diff 预览
+
+- 做了什么：
+  - 建独立 git 仓库 `probe/labpargit`（不碰主仓库），两条 `隔离：on` 任务分别跑在 `doubao-lite` / `doubao-turbo` 两个 lane。
+  - 修 `run_parallel` 把 `.env` 的 `WORKER_BACKEND=api` 强推给子进程的缺陷：父进程不再替子进程指定执行器。
+  - 修隔离任务产物丢失：`collect_artifacts` 原先在 `finalize_isolation`（已删 worktree）之后调用，改为清理前采集。
+  - D2：`/api/diff` + 看板「文件 / diff」tab，diff 按增删着色；补窄屏断点。
+- 走到哪：**P0 11 项全完成 = 100%**；全局 28 条：完成 21 / 部分 3 / 未做 4 = 80%。
+- 关键证据：
+  - `runs/labpargit/batch_20261219_003726.json`：`workers=2`，`T01 lane=doubao-lite pass`、`T02 lane=doubao-turbo pass`，两条独立 worktree，`merged=true` 两次，产物 `p1.txt=P1`、`p2.txt=P2`，merge `dd84b5a`。
+  - 复跑 `runs/labpargit/T01_20261219_004201.json`：`artifacts` 带 `out/p1.txt`（7 B，sha `f9587ec159af82f0`）。
+  - diff 实测：`@@ -1 +1,2 @@` 与 `+P1-extra-line`，看板同屏着色。
+- 新问题：无新增。
+
+---
+---
+
+## 2026-12-18 23:55 · A3 按需预热落地（P0 就绪 82% → 91%）
+
+- 做了什么：新增 `ArkWarmup`，在 Codex 派发前按几何阶梯喂体积。目标 = Codex 基线 `HARNESS_CODEX_BASELINE_TOKENS`（默认 20,000）+ 估计输入（2 字符/token）；同 lane 10 分钟内复用热窗口（`lanes/<lane>/.warmup` 标记，`HARNESS_WARMUP_TTL`）；`HARNESS_WARMUP=off/always` 可开关。预热失败不阻塞派发。
+- 走到哪：P0 完成 9 / 部分 2 / 剩 0 → 91%。
+- 关键证据：
+  - 冷窗口直跑 `runs/labcodex/T02_20261218_235515.json`：`[warmup] 8 档 / 8 次，目标 40,616 字符，末档 200，耗时 11,881ms` → 紧接着 `codex exit=0`，`input 19,396 / cached 11,888`，无 429，未跑任何人工预热。
+  - 审计新增 `warmup_requests=8`、`warmup_tokens=20,357`。
+  - TTL 复验：第二次调用输出「窗口还热（30s 前预热过，TTL 600s），跳过」。
+- 顺带修掉：lane 缺省值取 `lanes.json` 中第一个启用的 lane，不再是硬编码 `doubao`。
+- 新问题：无。
+
+---
+---
+
+## 2026-12-18 23:25 · P0 续做：A6 分流落地
+
+- 做了什么：实现 `route_adapter()`，按任务是否声明 `目标文件`／`工具`／`隔离：on` 分流：文本走 `api`，文件类走 `codex`；`--adapter` 显式指定优先；`HARNESS_ROUTE=off` 可退回旧行为。审计新增 `routed_by` 字段。
+- 走到哪：P0 就绪 73% → 82%（P0 完成 8 / 部分 2 / 剩 1）。
+- 关键证据：
+  - `--plan` 验证：T01（无目标文件）→ `api`；T02（有目标文件）→ `codex`。
+  - 真跑 `runs/labroute/T01_20261218_232255.json`：走 `api`，`prompt 170 / completion 54 / total 224`，`verify_rc=0`。
+  - 对照：同规模任务走 codex 单次输入 19,533 token。分流后文本任务 token 降约 87 倍。
+- 还差什么：A3 按需预热（1 天）、B3 真双 lane 并行实跑（0.5 天）、D2 diff 预览（0.5 天）。
+- 新问题：I-010（桌宠有两套方案并存）、I-011（分流改变默认行为，`api` 适配器要求 `交付物：`）。
+
+---
+---
+
+## 2026-12-18 23:10 · 上下文复核（用户要求）
+
+- 重读 `Super Agent/` 与 `MD/Super Agent/` 两棵树，共 4 份 MD 与 20 个实现文件。
+- 发现：`MD/Super Agent/Codex桌宠调研与自定义方案_20261218_1812.md` 已定案「Case B：独立 Electron 浮窗 + Codex 原生 hooks（`Stop`/`SubagentStop`）触发 + 历史面板 + TTS」，与我写的 `hub/pet.ps1`（轮询 Hub）是两条不同路线。记为 I-010。
+- 确认：`Harness AI/.env` 里已有第二把 Key `ARK_API_KEY_2.2TURBO`，探针 4/4 成功，无需再补。
+- 确认：DSH 未安装不影响 P0，C1/C2 属 P1/P2。
+
+---
+---
+
+## 2026-12-18 21:10 · S2–S6 一次性推进 + 独立评审闭环
+
+- 做了什么：S2 执行器、S3 看板、S4 并行闸门、S5 桌宠、S6 封装全部落地；派 Codex 对新增代码做独立缺陷评审，逐条自查后修掉 11 条。
+- 走到哪：S1–S4 完成，S5 90%，S6 85%。
+- 关键证据：
+  - `codex exec -p doubao` 真实任务 `T01` 通过，`runs/labcodex/T01_20261218_204046.json`：`exit=0`、`input 19,533`、`output 287`、`verify_rc=0`、产物 sha256 `bfbdba283258eb42`。
+  - 第二条 lane 独立认证：`CODEX_HOME=lanes/doubao-turbo` + `-p doubao-turbo` 返回「你好」（8,187 tokens）。
+  - Hub `/api/tasks` 返回 15 条真实任务、`runs_total=22`；`/api/deliverables` 能读到 `out/probe_ok.txt`。
+  - 并行：`--parallel 3` 遇未隔离任务自动降串行并告警；`labparallel2` 三条任务全通过，批次 `batch_20261218_210821.json`。
+  - `install.ps1` 五步全过，`lanes/versions.json` 记录 codex-cli 0.178.0 / Python 3.15.2 / Node v26.13.0。
+- 修掉的缺陷（Codex 评审 → 自查确认 → 逐条修）：
+  1. 并行勾选互相覆盖 → `tick_task` 加跨进程 `file_lock`。
+  2. 未隔离任务并行共用工作树 → `run_parallel` 检测到未隔离自动降为串行。
+  3. lane 未注入 `CODEX_HOME` 且 `--api` 覆盖 `--lane` → 注入 lane 家目录，显式 `--lane` 优先。
+  4. `gen_lanes` lane 名可路径穿越 → 白名单正则 + 拒绝 `..`。
+  5. Hub 非回环无 token 暴露 → 拒绝启动（exit 2）。
+  6. token 写入访问日志 → 日志只记 path。
+  7. 非对象 JSON 打挂聚合 → `isinstance` 过滤。
+  8. `limit=abc` 中断请求 → 兜底 100 并夹在 1..1000。
+  9. `--parallel N` 实际串行 → 每 lane 并发槽默认取 N。
+  10. 批次记录混进 runs → 跳过 `batch_*.json`。
+  11. `.env` 值含 `#` 被截断 → 只在空白后的 `#` 处截断。
+- 新问题：I-008（运行中任务显示为待派）、I-009（TASKS.md 带 BOM 首行任务丢失，已修）。
+
+---
+---
+
+## 2026-12-18 20:52 · S4 先决：BOM 与脚本编码坑
+
+- 现象：`powershell -File` 执行含中文的 `.ps1` 报解析错误（按 ANSI 读）；`Set-Content -Encoding utf8` 写出的 TASKS.md 带 BOM，导致首行任务匹配不到。
+- 处置：三个 `.ps1` 统一加 UTF-8 BOM；`read_text()` 改 `utf-8-sig`。
+- 结论：Windows 下"UTF-8 无 BOM"的约定只管 Python 侧，PowerShell 5.1 必须带 BOM，两者要分开处理。
+
+---
+---
+
+## 2026-12-18 20:40 · S1 启动
+
+- 做了什么：建 PMO 骨架（计划/Sprint、STATUS、LOG、ISSUES）；确认 `Super Agent/PMO` 此前为空目录。
+- 走到哪：S1 进度 40%。
+- 还差什么：探针重跑、容量结论、契约与验收文档。
+- 新问题：I-001（探针 PowerShell 累加 bug）、I-004（缺数据契约样例）。
+
+---
+---
+
+## 2026-12-18 20:20 · S0 收尾 + 计划理解复核
+
+- 做了什么：派 Codex 读六阶段计划并复述；逐条比对读法。
+- 走到哪：S0 完成。
+- 关键发现：Codex 一次读出 8 处多解、6 处它会做得不一样。裁定 4 条我错它对：
+  1. lane 不该与 Key/profile/CODEX_HOME/worktree 绑定（→ I-003）
+  2. schema 应在 S1 冻草案，不是 S6 才冻结（→ I-002）
+  3. 探针应用临时隔离 `CODEX_HOME`，不污染日常
+  4. "失败即停" = 停止领取新任务，不强杀 in-flight
+- 还差什么：把四条裁定回填到文档。
+- 证据：`probe/codex-understanding.md`、`probe/codex-understanding-events.jsonl`，`codex exec -p doubao` 退出码 0。
+
+---
+---
+
+## 2026-12-18 19:00 · 对标与规模评估
+
+- 做了什么：查 Vibe Kanban 官网与实际界面截图、DSH 文档、`codex agents` / `remote-control` 能力；估算工程量与内存占用。
+- 结论：看板重合度 80%，但 Vibe Kanban 2026 日落；用户决定自建。规模 2,500–4,000 行；Hub 常驻 40–80 MB；磁盘大头是 worktree 仓库副本。
+- 新问题：DSH Python SDK 不支持 Windows，S5 之后 C1 验证只能走 CLI 无头。
+
+---
+---
+
+## 2026-12-18 18:30 · 独立评审派工
+
+- 做了什么：派 Codex 独立评审两份文档，产出 40 条缺口。
+- 采纳 8 条，否掉 2 条（"sqlite 争锁"证据不足被它自己纠正；"预热可能是错觉"降级为待验证）。
+- 证据：`probe/codex-review.md`，用量 input 114,494 / cached 51,624 / output 12,546。
+
+---
+---
+
+## 2026-12-18 18:00 · S0 立项完成
+
+- 产出 `Super Agent/需求文档.md`（25 条需求，六域 A–F）与 `Super Agent/Codex-CLI接入评估_20261218_0341.md`（限流双墙、三方案效力、能力盘点、DSH 结论、云服 8 条接口预留）。
