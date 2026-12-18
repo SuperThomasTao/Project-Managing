@@ -4,6 +4,18 @@
 
 ---
 
+## 2026-12-19 05:50 · DeepSeek-V4.1 深度思考默认拉满
+
+- 做了什么：桥改为默认开思考（`ARK_BRIDGE_THINKING` 默认 `on`）、默认档位 `max`（`ARK_REASONING_EFFORT`）、缺省 `max_tokens` 抬到 32768（`ARK_MAX_TOKENS`），并把 `reasoning_content` 默认透传成 Anthropic `thinking` 块（含流式 `thinking_delta`，可用 `ARK_BRIDGE_REASONING=none` 关闭）。DSH 配置 `thinking: disabled → enabled`，备份 `dsh/backup/cordis.patch.yml.20261219-thinking.bak`。
+- 实测参数：`reasoning_effort` 取值受方舟校验，合法集为 `minimal/low/medium/high/max`，非法值返回 400；`thinking.budget_tokens` 传 1024/8192/32768/65535 无差异，判定被忽略。
+- 档位对比（12 球天平题，`max_tokens=4096`）：`low` 推理 2,858 token、`high` 3,238、`max` 4,096（吃满预算、正文为空）。结论：`max` 必须配足 `max_tokens`。
+- 透传验证：非流式 `[thinking(155 字), text]`；流式 `thinking_delta` 42 次 → `text_delta` 9 次，块序正确；DSH 界面实测答出 `391`（`用量 44.9K tok`）。
+- 顺带修：客户端请求头里的占位凭据（如调试脚本的 `x-api-key: local`）原先会被当 Key 发上游，报误导性的 401；现在只采信 `ark-` 开头的值，否则回落本机配置。
+- 遗留：`dsh_call.py` 抽取器对极短答案（纯数字）会漏，界面已显示但 CLI 判失败；`max` 档遇到难题会吃满预算导致正文为空。
+- 风险：DSH 会话实测累计 899K token（含历史重发），默认拉满后单轮成本上升，长会话需留意。
+
+---
+
 ## 2026-12-19 05:10 · DSH 通道实测结论 + 仓库公开
 
 - DSH 桥（`Super Agent/dsh/ark_bridge.py`）实测可用：`_bridge_test.py` 非流式 / 流式 / 工具调用全过（`tool_use` + `input_json_delta`，`stop_reason=tool_use`）；直连桥 `17×23` → 1s、10 input tokens、答案 391。

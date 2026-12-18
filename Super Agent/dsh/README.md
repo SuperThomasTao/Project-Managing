@@ -51,14 +51,26 @@ DSH 侧改的是 `%APPDATA%\dsh-desktop\harness\profiles\desktop\cordis.patch.ym
 |---|---|---|
 | `ARK_BRIDGE_MODEL` | `doubao-seed-2-2-turbo-261215` | 所有请求统一转发到该模型 |
 | `ARK_BRIDGE_PORT` | `8788` | 监听端口 |
-| `ARK_BRIDGE_THINKING` | `off` | 设 `on` 才把 `reasoning_content` 透传（默认丢弃，避免 DSH 拿到不完整 thinking 块） |
+| `ARK_BRIDGE_THINKING` | `on` | 默认开思考；设 `off` 后只有客户端显式 `thinking.type=enabled` 才开 |
+| `ARK_REASONING_EFFORT` | `max` | 思考档位，方舟校验取值 `minimal` / `low` / `medium` / `high` / `max`；客户端显式传 `reasoning_effort` 时以客户端为准 |
+| `ARK_MAX_TOKENS` | `32768` | 客户端没给 `max_tokens` 时的上限。`max` 档会把给到的预算吃满做推理，务必留出答案余量 |
+| `ARK_BRIDGE_REASONING` | `thinking` | 把 `reasoning_content` 作为 Anthropic `thinking` 块（含流式 `thinking_delta`）回给客户端；设 `none` 则丢弃 |
+
+## 深度思考默认值（2026-12-19 实测后调整）
+
+- 思考默认开、档位 `max`，且 `reasoning_content` 默认透传为 `thinking` 块；DSH 配置里同为 `thinking: enabled`、`maxTokens: 32768`。
+- 档位实测（12 球天平题，`max_tokens=4096`）：`low` 推理 2858 token、`high` 3238、`max` **4096（预算吃满，正文为空）**。即 `max` 会用光预算，长任务要把 `max_tokens` 留足。
+- `reasoning_effort` 传非法值返回 400（`InvalidParameter`），可据此确认参数真的生效；`thinking.budget_tokens` 传 1024/8192/32768/65535 均无差别，判断为被忽略。
+- 透传验证：非流式返回 `[thinking(116 字), text("391")]`；流式出现 `thinking_delta` 42 次后接 `text_delta` 9 次，块序正确。
 
 ## 已知限制
 
 1. 图片走 base64 内联，未做 Ark 文件上传；超大图会被截断。
-2. 思考过程默认丢弃，DSH 里看不到 reasoning。
-3. 桥没有鉴权，只听 `127.0.0.1`；改 `--bind 0.0.0.0` 前必须自己加 token。
-4. 未做流式断线重连：上游中断时向 DSH 发一条 `error` 事件。
+2. `thinking` 块没有真实签名（`signature` 为空串）。DSH 能正常显示，但把该块回传上游时签名不会被校验；若某客户端强校验签名会失败，可用 `ARK_BRIDGE_REASONING=none` 退回丢弃。
+3. `reasoning_effort=max` 会吃满 `max_tokens` 预算，遇到难题时正文可能为空，需要抬高预算或降档。
+4. 桥没有鉴权，只听 `127.0.0.1`；改 `--bind 0.0.0.0` 前必须自己加 token。客户端请求头里的凭据只有 `ark-` 开头才会被采信，否则回落本机配置。
+5. 未做流式断线重连：上游中断时向 DSH 发一条 `error` 事件。
+6. `dsh_call.py` 的回复抽取对极短答案（如纯数字 `391`）会漏，界面上其实已显示；CLI 通道慢且脆，不建议进调度。
 
 ## 这把 Key 到底能调什么（2026-12-19 实测）
 

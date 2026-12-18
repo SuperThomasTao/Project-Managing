@@ -59,10 +59,17 @@ def load_key_from_credentials() -> str:
 
 
 def resolve_key(headers) -> str:
+    """只有形如 Ark Key（ark- 开头）的客户端凭据才采信，否则回落到本机配置。
+
+    DSH 会把 .credentials.yaml 里的真 Key 放进请求头；而调试脚本常塞占位串，
+    早期版本直接把占位串发上游，得到误导性的 401 API key format is incorrect。
+    """
     for name in ("x-api-key", "authorization"):
         raw = headers.get(name) or ""
         if raw:
-            return raw.split()[-1].strip()
+            candidate = raw.split()[-1].strip()
+            if candidate.startswith("ark-"):
+                return candidate
     env = (os.environ.get("ARK_API_KEY") or "").strip()
     if env:
         return env
@@ -179,17 +186,26 @@ def to_openai_tools(body, thinking: bool) -> dict:
 
 
 def build_ark_payload(body, model: str) -> dict:
-    # 客户端要 thinking 才开；Ark 的 thinking 与 reasoning_content 映射成本较高，默认关
-    want_thinking = (body.get("thinking") or {}).get("type") == "enabled"
-    thinking_on = want_thinking and os.environ.get("ARK_BRIDGE_THINKING", "off") == "on"
+    # 默认开思考：方舟的 reasoning_effort 取值 minimal/low/medium/high/max 会被校验，
+    # 默认取 ARK_REASONING_EFFORT（max），客户端显式给 reasoning_effort 时以客户端为准；
+    # 客户端显式 thinking.type=disabled 时可关。
+    switch = os.environ.get("ARK_BRIDGE_THINKING", "on").strip().lower()
+    client_thinking = (body.get("thinking") or {}).get("type")
+    if switch in ("off", "0", "false", "no"):
+        thinking_on = client_thinking == "enabled"
+    else:
+        thinking_on = client_thinking != "disabled"
     stream = bool(body.get("stream"))
     payload = {
         "model": model,
         "messages": to_openai_messages(body),
-        "max_tokens": int(body.get("max_tokens") or 4096),
+        "max_tokens": int(body.get("max_tokens") or os.environ.get("ARK_MAX_TOKENS") or 32768),
         "thinking": {"type": "enabled" if thinking_on else "disabled"},
         "stream": stream,
     }
+    if thinking_on:
+        effort = body.get("reasoning_effort") or os.environ.get("ARK_REASONING_EFFORT") or "max"
+        payload["reasoning_effort"] = str(effort).strip().lower()
     payload.update(to_openai_tools(body, thinking_on))
     if stream:
         payload["stream_options"] = {"include_usage": True}
@@ -207,10 +223,22 @@ STOP_MAP = {
 
 # ---------------- 响应转换 ----------------
 
+def forward_reasoning() -> bool:
+    """是否把 reasoning_content 作为 Anthropic thinking 块回给客户端。
+
+    ARK_BRIDGE_REASONING=thinking（默认）| none。客户端历史里的 thinking 块在
+    to_openai_messages 里会被忽略，不会回传上游。
+    """
+    return (os.environ.get("ARK_BRIDGE_REASONING", "thinking").strip().lower() != "none")
+
+
 def openai_to_anthropic(body, model: str, request_model: str) -> dict:
     choice = (body.get("choices") or [{}])[0]
     msg = choice.get("message") or {}
     content = []
+    reasoning = msg.get("reasoning_content")
+    if forward_reasoning() and isinstance(reasoning, str) and reasoning.strip():
+        content.append({"type": "thinking", "thinking": reasoning, "signature": ""})
     text = msg.get("content")
     if isinstance(text, list):
         text = "\n".join(str(x.get("text") or "") for x in text if isinstance(x, dict))
@@ -247,6 +275,7 @@ class StreamTranslator:
         self.model = request_model or model
         self.index = -1
         self.text_open = False
+        self.think_open = False
         self.tools = {}          # openai tool index -> anthropic block index
         self.started = False
         self.input_tokens = 0
@@ -263,6 +292,22 @@ class StreamTranslator:
             "model": self.model, "content": [], "stop_reason": None, "stop_sequence": None,
             "usage": {"input_tokens": 0, "output_tokens": 0},
         }})
+
+    def _open_thinking(self) -> bytes:
+        if self.think_open:
+            return b""
+        self.index += 1
+        self.think_open = True
+        return self._ev("content_block_start", {
+            "type": "content_block_start", "index": self.index,
+            "content_block": {"type": "thinking", "thinking": "", "signature": ""},
+        })
+
+    def _close_thinking(self) -> bytes:
+        if not self.think_open:
+            return b""
+        self.think_open = False
+        return self._ev("content_block_stop", {"type": "content_block_stop", "index": self.index})
 
     def _open_text(self) -> bytes:
         if self.text_open:
@@ -282,8 +327,17 @@ class StreamTranslator:
             self.output_tokens = int(usage.get("completion_tokens") or self.output_tokens)
         for choice in chunk.get("choices") or []:
             delta = choice.get("delta") or {}
+            reason = delta.get("reasoning_content")
+            if forward_reasoning() and isinstance(reason, str) and reason:
+                if not self.text_open:
+                    out += self._open_thinking()
+                    out += self._ev("content_block_delta", {
+                        "type": "content_block_delta", "index": self.index,
+                        "delta": {"type": "thinking_delta", "thinking": reason},
+                    })
             text = delta.get("content")
             if isinstance(text, str) and text:
+                out += self._close_thinking()
                 out += self._open_text()
                 out += self._ev("content_block_delta", {
                     "type": "content_block_delta", "index": self.index,
@@ -293,6 +347,7 @@ class StreamTranslator:
                 oi = call.get("index", 0)
                 fn = call.get("function") or {}
                 if oi not in self.tools:
+                    out += self._close_thinking()
                     if self.text_open:
                         out += self._ev("content_block_stop", {"type": "content_block_stop", "index": self.index})
                         self.text_open = False
@@ -315,6 +370,7 @@ class StreamTranslator:
 
     def finish(self) -> bytes:
         out = b""
+        out += self._close_thinking()
         if self.text_open:
             out += self._ev("content_block_stop", {"type": "content_block_stop", "index": self.index})
             self.text_open = False
