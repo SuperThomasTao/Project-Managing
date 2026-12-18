@@ -161,6 +161,7 @@ TASKS.md 的任务块里可用以下可选字段，api / cli 两个适配器都�
 - 阶段三：多项目接入演练（在第二、第三个项目上复制模板与入口规则，确认跨项目复用无摩擦）。
 - 阶段四：可选，把 `scripts/run_worker.py` 封装为 `.cursor/mcp.json` 工具，让思考AI 在对话里直接派活。
 
-- P2 版本落地清单（2026-12-18）：把「手动调用指令」真正落地为 Mode + 斜杠命令，并连带 P2.A 技能库收尾（`scripts/sync_skills.ps1` 镜像 `~/.agents/skills` → `~/.cursor/skills`）、worktree 隔离代码合并进调度器；逐条需求与证据见 `MD/01-需求与决策/P2版本需求与落地清单_20261218.md`。
+- P2 版本落地清单（2026-12-18）：把「手动调用指令」真正落地为 Mode + 斜杠命令，并连带 P2.A 技能库收尾、worktree 隔离代码合并进调度器；逐条需求与证据见 `MD/01-需求与决策/P2版本需求与落地清单_20261218.md`。
+- P2.A 修正（2026-12-18）：`scripts/sync_skills.ps1` 已删除。原前提「Cursor 只从 `~/.cursor/skills` 读技能」被证伪——`~/.agents/skills` 可直接读取；镜像只会制造同名副本，导致 `/` 菜单出现重复项。`~/.cursor/skills` 已清空。
 
 > 注：Git 2.56.1 已由用户安装（2026-12-17），worktree 隔离与自动合并可用；`Harness AI/snapshots/` 快照仍作为二次回滚兜底保留。
