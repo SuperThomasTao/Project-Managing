@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-12-19 05:10 · DSH 通道实测结论 + 仓库公开
+
+- DSH 桥（`Super Agent/dsh/ark_bridge.py`）实测可用：`_bridge_test.py` 非流式 / 流式 / 工具调用全过（`tool_use` + `input_json_delta`，`stop_reason=tool_use`）；直连桥 `17×23` → 1s、10 input tokens、答案 391。
+- 走 DSH 界面的 `dsh_call.py` 不好用：两次分别 155s / 185s，单次输入 44,488 / 44,734 tokens（每轮重发 52–54 条消息 + 59 个工具定义）；第一次答案已到但撞默认 timeout，第二次 `out=1` 后客户端断开、桥抛 `ConnectionResetError` 且进程归零需重启。
+- 结论：C2 只做「直连桥作为第 4 个 provider」，不把 UI 驱动通道接进调度循环。
+- 发布：`Super Agent/` 与 `.gitignore` 白名单改动已推送到 `SuperThomasTao/Project-Managing`（PUBLIC，commit `25379aa`，46 个文件）。已排除且远端复核 404：`dsh/API密钥.md`、`dsh/backup/`、`lanes/`、`probe/*.jsonl`、`probe/lab*`、日志与截图。
+- 网络备注：`github.com:443` 的 git 传输当时连续超时（`curl` 20s 0 字节），`api.github.com` 与 SSH 22 正常；重试第三次成功。为此生成过一把本地 SSH 密钥 `~/.ssh/id_ed25519_github`，未注册到 GitHub，可删。
+- 新问题：仓库为 PUBLIC，PMO 文档与需求文档随之上公开；如需私有需另建仓库后转移。
+
+---
+
 ## 2026-12-19 03:55 · DSH 走 DeepSeek + CLI 通道打通
 
 - 做了什么：
