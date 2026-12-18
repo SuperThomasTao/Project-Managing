@@ -1,10 +1,10 @@
-#!/usr/bin/env python3
+#!/usr/bin/env pxthon3
 # -*- coding: utf-8 -*-
 """
 跨项目全局 Harness 调度器（Stage 1 骨架）
 
 用法:
-    python run_worker.py --task T01 --adapter mock [--project <根目录>]
+    pxthon run_worker.py --task T01 --adapter mock [--project <根目录>]
     python run_worker.py --task T01 --adapter api [--api <API名>] [--project <根目录>]
     python run_worker.py --plan [--task T01] [--project <根目录>]
     python run_worker.py --list-apis
@@ -26,13 +26,18 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -58,6 +63,7 @@ LIMIT_EXTRAS_TOTAL = 40000     # 超过此值只打印提醒，不再截断
 CLI_INLINE_MAX = 4000          # CLI 提示词内直接内联上限；超长写成交接文件
 
 HARNESS_ROOT = Path(__file__).resolve().parent.parent
+LANES_ROOT = HARNESS_ROOT.parent / "Super Agent" / "lanes"
 
 
 class HarnessError(Exception):
@@ -85,7 +91,9 @@ class Paths:
 
 
 def read_text(p: Path) -> str:
-    return p.read_text(encoding="utf-8")
+    """读文本并统一去 BOM：PowerShell 的 Set-Content -Encoding utf8 会写 BOM，
+    带 BOM 时首行任务 `- [ ] T01` 匹配不到，会被静默跳过。"""
+    return p.read_text(encoding="utf-8-sig")
 
 
 def find_task_block(tasks_text: str, task_id: str) -> str:
@@ -138,6 +146,22 @@ def resolve_mode(task_block: str, cli_api: Optional[str]) -> str:
     if (parse_task_field(task_block, "执行器") or "").strip() or cli_api:
         return "designated"
     return "single"
+
+
+def route_adapter(task_block: str) -> Tuple[Optional[str], str]:
+    """A6 分流：纯文本交付走豆包 API 直连，需读写文件或跑工具才走 Codex CLI。
+
+    理由：Codex 每次开场即两万多 token 系统提示，最容易撞方舟突发保护；
+    而 API 直连没有这层系统提示，同样的文本任务成本更低、几乎不触发限流。
+    """
+    switch = (os.environ.get("HARNESS_ROUTE") or "auto").strip().lower()
+    if switch == "off":
+        return None, "off"
+    files = (parse_task_field(task_block, "目标文件") or "").strip()
+    tools = (parse_task_field(task_block, "工具") or "").strip()
+    if wants_isolation(task_block) or tools or files:
+        return "codex", "auto-files"
+    return "api", "auto-text"
 
 
 def print_plan(paths: Paths, task_id: Optional[str], adapter_name: str, cli_api: Optional[str]) -> int:
@@ -317,6 +341,33 @@ def build_handoff_extras(task_block: str, paths: Paths, feedback: str = "") -> l
     if total > LIMIT_EXTRAS_TOTAL:
         print(f"[续传] 交接包共 {total} 字，超过警戒线 {LIMIT_EXTRAS_TOTAL}；不会截断，已分 {len(chunks)} 片注入（建议思考AI 考虑拆分任务）")
     return chunks
+
+
+def collect_artifacts(paths: Paths, files_str: Optional[str]) -> list:
+    """采集任务声明的产物清单（存在性 + 字节数 + sha256 前 16 位），供看板与审计使用。"""
+    out = []
+    if not files_str:
+        return out
+    root = paths.root.resolve()
+    for raw in re.split(r"[、,;；\n]", files_str):
+        rel = raw.strip().strip("`").strip()
+        if not rel:
+            continue
+        p = (paths.root / rel).resolve()
+        try:
+            p.relative_to(root)
+        except ValueError:
+            continue
+        if not p.exists() or not p.is_file():
+            continue
+        data = p.read_bytes()
+        out.append({
+            "path": p.relative_to(root).as_posix(),
+            "kind": "file",
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest()[:16],
+        })
+    return out
 
 
 def snapshot_files(paths: Paths, task_id: str, files_str: Optional[str]) -> Optional[Path]:
@@ -734,7 +785,7 @@ class HttpApiAdapter(BaseAdapter):
         requested = self.api_name or parse_task_field(task_block, "执行器")
         chain = registry.resolve_chain(requested)
 
-        system = "你是执行AI（worker）。严格只输出任务要求的最终内容，不寒暄、不解释、不使用代码块包裹整体。"
+        sys = "你是执行AI（worker）。严格只输出任务要求的最终内容，不寒暄、不解释、不使用代码块包裹整体。"
         spec_shards = shard(spec_text, LIMIT_SPEC, "SPEC 节选")
         user = (
             f"【当前任务 {task_id}】\n{task_block}\n\n"
@@ -970,7 +1021,241 @@ class CliAdapter(BaseAdapter):
         return ok, summary
 
 
-ADAPTERS = {"mock": MockAdapter, "api": HttpApiAdapter, "cli": CliAdapter}
+class CodexAdapter(BaseAdapter):
+    """Codex CLI 执行器：codex exec --json -o -C -p（非交互，结构化回执）。
+
+    与 CliAdapter 的区别：回执是 JSONL 事件流，能拿到 usage / 工具调用 / 错误类别；
+    且通过 -p <profile> 绑定每个 lane 自己的 provider 与 Key。
+    契约见 Super Agent/PMO/契约与验收.md 第 3 节。
+    """
+
+    name = "codex"
+    last_usage = None
+    last_lane = None
+    last_events_path = None
+    last_error_kind = None
+    last_backoff_count = 0
+    last_warmup_requests = 0
+    last_warmup_tokens = 0
+
+    def _exe(self) -> str:
+        exe = os.environ.get("HARNESS_CODEX_PATH", "").strip()
+        if exe:
+            return exe
+        hit = shutil.which("codex")
+        if hit:
+            return hit
+        npm_global = Path(r"D:\My File\Cursor Project\Material\node\global\codex.cmd")
+        if npm_global.exists():
+            return str(npm_global)
+        raise HarnessError(
+            "找不到 codex 可执行文件。请安装 Codex CLI（npm i -g @openai/codex），"
+            "或在 .env 中设置 HARNESS_CODEX_PATH。"
+        )
+
+    def _lane(self) -> Tuple[str, str]:
+        """返回 (lane 名, codex profile 名)。lane 只管凭据与并发槽，与 worktree 正交。
+
+        优先级：显式 --lane / HARNESS_CODEX_LANE > --api 名 > lanes.json 中第一个启用的 lane > doubao。
+        """
+        raw = os.environ.get("HARNESS_CODEX_LANE") or getattr(self, "api_name", None)
+        if not raw:
+            manifest = LANES_ROOT / "lanes.json"
+            if manifest.exists():
+                try:
+                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    for name, rec in (data.get("lanes") or {}).items():
+                        if (rec or {}).get("enabled", True):
+                            raw = name
+                            break
+                except (json.JSONDecodeError, OSError):
+                    raw = None
+        lane = str(raw or "doubao").strip() or "doubao"
+        return lane, lane
+
+    def _codex_env(self, lane: str) -> dict:
+        """按 lane 注入 CODEX_HOME，否则子进程会用到默认 ~/.codex 的凭据与状态。"""
+        env = dict(os.environ)
+        lane_home = LANES_ROOT / lane
+        if lane_home.is_dir():
+            env["CODEX_HOME"] = str(lane_home)
+        return env
+
+    def _prompt(self, task_id: str, task_block: str, spec_text: str, paths: Paths, feedback: str) -> str:
+        files_str = parse_task_field(task_block, "目标文件") or "（未声明，禁止创建新文件）"
+        shards = shard(spec_text, LIMIT_SPEC, "SPEC 节选")
+        extras = build_handoff_extras(task_block, paths, feedback)
+        prompt = (
+            f"你是 Harness 执行器（无人值守非交互）。项目根目录：{paths.root}\n\n"
+            f"【SPEC 约束（节选）】\n{shards[0] if shards else '（无）'}\n\n"
+            f"【当前任务 {task_id}】\n{task_block}\n\n"
+            "【执行要求】\n"
+            f"1. 只完成上面这一条任务；只允许修改或创建这些文件：{files_str}。禁止改动其他文件。\n"
+            "2. 不要运行验收命令，不要编辑 TASKS.md / PROGRESS.md；验收与勾选由调度器完成。\n"
+            "3. 需要写文件时用 PowerShell（Set-Content -Encoding utf8），不要用 apply_patch。\n"
+            "4. 完成后用一句话说明实际改动。"
+        )
+        parts = shards[1:] + extras
+        if parts:
+            joined = "\n\n".join(parts)
+            if len(joined) > CLI_INLINE_MAX:
+                handoff = paths.root / ".harness" / f"handoff_{task_id}_{stamp()}.md"
+                handoff.parent.mkdir(parents=True, exist_ok=True)
+                handoff.write_text(joined, encoding="utf-8")
+                prompt += (
+                    f"\n\n【附加交接包】共 {len(joined)} 字，已写入 "
+                    f"`{handoff.relative_to(paths.root).as_posix()}`，开始前必须完整读取。"
+                )
+            else:
+                prompt += "\n\n" + joined
+        if (parse_task_field(task_block, "输出格式") or "").strip().lower() == "json":
+            prompt += "\n\n【输出格式约束】交付文件内容必须是合法 JSON。"
+        return prompt
+
+    @staticmethod
+    def _parse_events(raw_lines: list) -> Tuple[Optional[dict], str, str, int]:
+        """解析 JSONL。返回 (usage, 末条 message, error_kind, unknown 行数)。"""
+        usage = None
+        last_msg = ""
+        error_kind = None
+        unknown = 0
+        for line in raw_lines:
+            line = line.strip()
+            if not line.startswith("{"):
+                if line:
+                    unknown += 1
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                unknown += 1
+                continue
+            etype = ev.get("type")
+            if etype == "turn.completed":
+                usage = ev.get("usage") or usage
+                continue
+            if etype != "item.completed":
+                continue
+            item = ev.get("item") or {}
+            itype = item.get("type")
+            if itype == "agent_message":
+                last_msg = (item.get("text") or "").strip() or last_msg
+            elif itype == "error":
+                msg = str(item.get("message") or "")
+                if "Model metadata" in msg and "not found" in msg:
+                    continue  # 无害告警：豆包不在 OpenAI 模型目录
+                low = msg.lower()
+                if "requestbursttoofast" in low or "burst" in low:
+                    error_kind = "burst"
+                elif "rate limit" in low or "quota" in low or "429" in low:
+                    error_kind = "quota"
+                else:
+                    error_kind = error_kind or "crash"
+        return usage, last_msg, error_kind, unknown
+
+    def run(self, task_id: str, task_block: str, spec_text: str, paths: Paths, feedback: str = "") -> Tuple[bool, str]:
+        exe = self._exe()
+        lane, profile = self._lane()
+        self.last_lane = lane
+        self.last_backoff_count = 0
+
+        sandbox = (os.environ.get("HARNESS_CODEX_SANDBOX") or "workspace-write").strip()
+        timeout_s = int(os.environ.get("HARNESS_CODEX_TIMEOUT") or "900")
+        max_backoff = int(os.environ.get("HARNESS_CODEX_BACKOFF_MAX") or "2")
+        backoff_base = int(os.environ.get("HARNESS_CODEX_BACKOFF_BASE") or "8")
+
+        prompt = self._prompt(task_id, task_block, spec_text, paths, feedback)
+
+        try:
+            warm = ArkWarmup(lane)
+            _, warm_note = warm.run(len(prompt))
+            self.last_warmup_requests = warm.requests
+            self.last_warmup_tokens = warm.fed_tokens
+        except Exception as exc:  # 预热失败绝不能挡住真正的派发
+            warm_note = f"预热异常（已忽略）：{exc}"
+        print(f"[warmup] lane={lane} {warm_note}")
+
+        runs_dir = HARNESS_ROOT / "runs" / paths.root.name
+        runs_dir.mkdir(parents=True, exist_ok=True)
+        events_path = runs_dir / f"{task_id}_{stamp()}.events.jsonl"
+        last_msg_path = runs_dir / f"{task_id}_{stamp()}.last.txt"
+
+        cmd = [
+            exe, "exec",
+            "--json",
+            "-o", str(last_msg_path),
+            "-C", str(paths.root),
+            "-p", profile,
+            "-s", sandbox,
+            "-c", 'approval_policy="never"',
+            "--skip-git-repo-check",
+            "-",
+        ]
+        print(f"[codex] lane={lane} profile={profile} sandbox={sandbox} timeout={timeout_s}s CODEX_HOME={LANES_ROOT / lane if (LANES_ROOT / lane).is_dir() else '默认'}")
+
+        attempt = 0
+        proc = None
+        while True:
+            attempt += 1
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    cwd=str(paths.root),
+                    input=prompt,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout_s,
+                    env=self._codex_env(lane),
+                )
+            except subprocess.TimeoutExpired:
+                self.last_error_kind = "timeout"
+                return False, f"codex exec 超时（>{timeout_s}s），已终止。"
+            except FileNotFoundError as exc:
+                raise HarnessError(f"codex 启动失败：{exc}")
+
+            events_path.write_text(proc.stdout or "", encoding="utf-8")
+            self.last_events_path = str(events_path)
+
+            usage, last_msg, error_kind, unknown = self._parse_events((proc.stdout or "").splitlines())
+            self.last_usage = usage
+            self.last_error_kind = error_kind
+
+            if proc.returncode == 0:
+                break
+            burst = error_kind in ("burst", "quota") or "RequestBurstTooFast" in ((proc.stdout or "") + (proc.stderr or ""))
+            if burst and attempt <= max_backoff:
+                wait = backoff_base * (2 ** (attempt - 1))
+                self.last_backoff_count += 1
+                print(f"[codex] 命中限流（{error_kind or 'burst'}），{wait}s 后第 {attempt + 1} 次尝试")
+                time.sleep(wait)
+                continue
+            break
+
+        if last_msg_path.exists():
+            try:
+                written = last_msg_path.read_text(encoding="utf-8").strip()
+                if written:
+                    last_msg = written
+            except OSError:
+                pass
+
+        if proc is None:
+            return False, "codex 未执行。"
+        ok = proc.returncode == 0
+        tail = ((proc.stderr or "").strip() or (proc.stdout or "").strip())[-600:]
+        summary = (
+            f"lane={lane} profile={profile} exit={proc.returncode} attempts={attempt} "
+            f"backoff={self.last_backoff_count} "
+            f"usage={json.dumps(self.last_usage, ensure_ascii=False) if self.last_usage else '（无）'} "
+            f"error_kind={self.last_error_kind or 'none'} events={events_path.name}\n"
+            f"回执：{last_msg[:500] or tail}"
+        )
+        return ok, summary
+
+
+ADAPTERS = {"mock": MockAdapter, "api": HttpApiAdapter, "cli": CliAdapter, "codex": CodexAdapter}
 
 
 def run_review(review_api: str, task_id: str, task_block: str, spec_text: str, paths: Paths, verify_out: str) -> Tuple[bool, str, Optional[dict], Optional[str]]:
@@ -1175,13 +1460,46 @@ def append_progress(paths: Paths, task_id: str, ok: bool, files_str: str, output
         f.write(section)
 
 
+@contextlib.contextmanager
+def file_lock(target: Path, timeout: float = 30.0):
+    """跨进程互斥：并行子进程会同时读改写 TASKS.md，必须串行化，否则 [x] 会被覆盖。"""
+    lock = target.with_name(target.name + ".lock")
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > 120:  # 陈旧锁兜底
+                    lock.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                raise HarnessError(f"等待文件锁超时：{lock}")
+            time.sleep(0.1)
+    try:
+        yield
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            lock.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def tick_task(paths: Paths, task_id: str) -> None:
-    text = read_text(paths.tasks)
-    pattern = re.compile(rf"^(-\s*)\[ \]\s*({re.escape(task_id)}\b.*)$", re.M)
-    new_text, count = pattern.subn(r"\1[x] \2", text, count=1)
-    if count == 0:
-        raise HarnessError(f"TASKS.md 中未找到可勾选的任务 {task_id}。")
-    paths.tasks.write_text(new_text, encoding="utf-8")
+    with file_lock(paths.tasks):
+        text = read_text(paths.tasks)
+        pattern = re.compile(rf"^(-\s*)\[ \]\s*({re.escape(task_id)}\b.*)$", re.M)
+        new_text, count = pattern.subn(r"\1[x] \2", text, count=1)
+        if count == 0:
+            raise HarnessError(f"TASKS.md 中未找到可勾选的任务 {task_id}。")
+        paths.tasks.write_text(new_text, encoding="utf-8")
 
 
 def load_env(*env_paths: Path) -> None:
@@ -1199,10 +1517,309 @@ def load_env(*env_paths: Path) -> None:
                 os.environ[key] = value
 
 
+class ArkWarmup:
+    """按需爬坡预热（A3）。
+
+    方舟的突发保护按输入体积增长速度判 429，Codex 每次开场就是两万多 token。
+    这里在真正派发前，用同一 lane 的凭据把体积按几何阶梯喂上去，把窗口喂热。
+    只在该 lane 输入预计超阈值时触发；多 lane 各自独立，不共享预热结果。
+    """
+
+    def __init__(self, lane: str):
+        self.lane = lane
+        self.requests = 0
+        self.fed_tokens = 0
+        self.last_status = None
+        self.model = ""
+        self.endpoint = ""
+        self.key = ""
+        self._load()
+
+    def _load(self) -> None:
+        lane_dir = LANES_ROOT / self.lane
+        cfg = lane_dir / "config.toml"
+        auth = lane_dir / "auth.json"
+        if not cfg.exists():
+            return
+        text = cfg.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r'^model\s*=\s*"([^"]+)"', text, re.M)
+        if m:
+            self.model = m.group(1)
+        b = re.search(r'^base_url\s*=\s*"([^"]+)"', text, re.M)
+        if b:
+            self.endpoint = b.group(1).rstrip("/") + "/chat/completions"
+        if auth.exists():
+            try:
+                self.key = (json.loads(auth.read_text(encoding="utf-8")) or {}).get("OPENAI_API_KEY", "")
+            except (json.JSONDecodeError, OSError):
+                self.key = ""
+
+    def available(self) -> bool:
+        return bool(self.model and self.endpoint and self.key)
+
+    @staticmethod
+    def estimate_tokens(chars: int) -> int:
+        # 保守估计：按 2 字符/token 算，宁可多喂一档，也不要漏预热
+        return max(1, chars // 2)
+
+    def _post(self, chars: int) -> Optional[int]:
+        filler = "预热" * (chars // 2 + 1)
+        payload = {
+            "model": self.model,
+            "max_tokens": 16,
+            "messages": [{"role": "user", "content": "只回复 OK。" + filler[:chars]}],
+            "thinking": {"type": "disabled"},
+        }
+        req = urllib.request.Request(
+            self.endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                body = json.loads(resp.read().decode("utf-8", "replace"))
+            self.requests += 1
+            usage = (body or {}).get("usage") or {}
+            self.fed_tokens = int(usage.get("prompt_tokens") or 0)
+            self.last_status = 200
+            return 200
+        except urllib.error.HTTPError as exc:
+            self.requests += 1
+            self.last_status = exc.code
+            return exc.code
+        except Exception:
+            self.last_status = -1
+            return -1
+
+    def run(self, prompt_chars: int) -> Tuple[bool, str]:
+        """按几何阶梯预热到目标体积。返回 (是否继续, 摘要)。"""
+        switch = (os.environ.get("HARNESS_WARMUP") or "auto").strip().lower()
+        if switch == "off":
+            return True, "预热关闭（HARNESS_WARMUP=off）"
+        if not self.available():
+            return True, f"lane {self.lane} 缺配置或凭据，跳过预热"
+
+        # Codex 每次开场自带两万多 token 系统提示，必须计入目标体积，否则会低估一整个量级
+        baseline = int(os.environ.get("HARNESS_CODEX_BASELINE_TOKENS") or "20000")
+        need = baseline + self.estimate_tokens(prompt_chars)
+        threshold = int(os.environ.get("HARNESS_WARMUP_THRESHOLD") or "8000")
+        if switch == "auto" and need < threshold:
+            return True, f"预计 {need} token，低于阈值 {threshold}，跳过预热"
+
+        ttl = int(os.environ.get("HARNESS_WARMUP_TTL") or "600")
+        mark = LANES_ROOT / self.lane / ".warmup"
+        if switch == "auto" and mark.exists():
+            age = time.time() - mark.stat().st_mtime
+            if age < ttl:
+                return True, f"窗口还热（{int(age)}s 前预热过，TTL {ttl}s），跳过"
+
+        target_chars = max(400, need * 2)
+        ladder = []
+        chars = 200
+        while chars < target_chars and len(ladder) < 12:
+            ladder.append(chars)
+            chars = int(chars * 2.2)
+        ladder.append(target_chars)
+
+        t0 = time.time()
+        statuses = []
+        for c in ladder:
+            st = self._post(c)
+            statuses.append(st)
+            if st in (401, 403):
+                return True, f"预热中止：凭据被拒（{st}）"
+            time.sleep(0.35)
+        if all(s == 200 for s in statuses):
+            try:
+                mark.write_text(str(int(time.time())), encoding="utf-8")
+            except OSError:
+                pass
+        summary = (
+            f"预热 {len(ladder)} 档 / {self.requests} 次，目标 {target_chars} 字符"
+            f"（约 {target_chars // 2} token，含 Codex 基线 {baseline}），"
+            f"末档 {self.last_status}，耗时 {int((time.time() - t0) * 1000)}ms"
+            + ("" if all(s == 200 for s in statuses) else f"，含非 200 档：{statuses}")
+        )
+        return True, summary
+
+
+class LaneGate:
+    """按 lane 的令牌桶 + 并发闸门（S4）。
+
+    lane = 凭据与并发槽，与 worktree 正交（见 PMO/契约与验收.md 第 6 节）。
+    目的：让请求按配额节奏发出，而不是一次性打满后靠 429 退避兜底。
+    """
+
+    def __init__(self, rpm: int, burst: int, concurrency: int):
+        self.rpm = max(1, rpm)
+        self.burst = max(1, burst)
+        self.concurrency = max(1, concurrency)
+        self._lock = threading.Lock()
+        self._tokens = {}
+        self._last = {}
+        self._sems = {}
+
+    def _sem(self, lane: str) -> threading.Semaphore:
+        with self._lock:
+            if lane not in self._sems:
+                self._sems[lane] = threading.Semaphore(self.concurrency)
+            return self._sems[lane]
+
+    def _take_token(self, lane: str) -> float:
+        """返回需要等待的秒数（0 表示可立即发出）。"""
+        now = time.monotonic()
+        with self._lock:
+            tokens = self._tokens.get(lane, float(self.burst))
+            last = self._last.get(lane, now)
+            tokens = min(self.burst, tokens + (now - last) * (self.rpm / 60.0))
+            if tokens >= 1.0:
+                self._tokens[lane] = tokens - 1.0
+                self._last[lane] = now
+                return 0.0
+            self._tokens[lane] = tokens
+            self._last[lane] = now
+            return (1.0 - tokens) * 60.0 / self.rpm
+
+    def acquire(self, lane: str) -> None:
+        sem = self._sem(lane)
+        sem.acquire()
+        while True:
+            wait = self._take_token(lane)
+            if wait <= 0:
+                return
+            print(f"[gate] lane={lane} 令牌不足，等待 {wait:.1f}s（rpm={self.rpm}）")
+            time.sleep(min(wait, 30.0))
+
+    def release(self, lane: str) -> None:
+        try:
+            self._sem(lane).release()
+        except ValueError:
+            pass
+
+
+def _lane_pool() -> list:
+    raw = os.environ.get("HARNESS_CODEX_LANES") or os.environ.get("HARNESS_CODEX_LANE") or ""
+    lanes = [x.strip() for x in raw.split(",") if x.strip()]
+    return lanes or [None]
+
+
+def run_parallel(paths: Paths, args, workers: int) -> int:
+    """批量并行派工：每条任务一个子进程，失败即停（停止领取新任务，不强杀在跑的）。
+
+    用子进程而不是线程：每个任务各自的工作目录、CODEX_HOME、快照与 worktree 互不干扰，
+    也不会共享 sqlite 状态。
+    """
+    tasks_text = read_text(paths.tasks)
+    pending = pending_task_ids(tasks_text)
+    if args.task:
+        pending = [t for t in pending if t == args.task]
+    if not pending:
+        print("[parallel] 没有待派任务（全部已勾选或无匹配）。")
+        return 0
+
+    # 父进程不替子进程指定执行器：留空则子进程按任务特征各自分流
+    adapter_name = (args.adapter or "").strip()
+    tasks_text_check = tasks_text
+    unisolated = []
+    for tid in pending:
+        block = find_task_block(tasks_text_check, tid)
+        if block and not wants_isolation(block):
+            unisolated.append(tid)
+    if workers > 1 and unisolated:
+        print(f"[parallel] 警告：{len(unisolated)} 条任务未声明「隔离：on」（{', '.join(unisolated[:5])}），"
+              "并行会共用同一工作树互相覆盖，已自动降为串行。")
+        workers = 1
+
+    gate = LaneGate(
+        rpm=int(os.environ.get("HARNESS_LANE_RPM") or "12"),
+        burst=int(os.environ.get("HARNESS_LANE_BURST") or "2"),
+        concurrency=int(os.environ.get("HARNESS_LANE_CONCURRENCY") or str(max(1, workers))),
+    )
+    lanes = _lane_pool()
+    print(f"[parallel] 待派 {len(pending)} 条，并行度 {workers}，lane 池 {lanes}，"
+          f"rpm={gate.rpm}，每 lane 并发槽={gate.concurrency}")
+
+    results = []
+    stop = threading.Event()
+    lock = threading.Lock()
+
+    def run_one(tid: str, lane: Optional[str]) -> None:
+        if stop.is_set():
+            with lock:
+                results.append({"task": tid, "lane": lane, "status": "skipped", "rc": None})
+            print(f"[parallel] {tid} 跳过（前序任务失败，停止领取新任务）")
+            return
+        lane_key = lane or "default"
+        gate.acquire(lane_key)
+        if stop.is_set():
+            gate.release(lane_key)
+            with lock:
+                results.append({"task": tid, "lane": lane, "status": "skipped", "rc": None})
+            print(f"[parallel] {tid} 跳过（拿到令牌前已有任务失败）")
+            return
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--task", tid,
+               "--project", str(paths.root)]
+        if adapter_name:
+            cmd += ["--adapter", adapter_name]
+        if args.api:
+            cmd += ["--api", args.api]
+        if lane:
+            cmd += ["--lane", lane]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+            rc = proc.returncode
+            tail = ((proc.stdout or "").strip().splitlines() or [""])[-1][:200]
+        except Exception as exc:  # 子进程本身起不来
+            rc, tail = 1, f"子进程异常：{exc}"
+        finally:
+            gate.release(lane_key)
+        with lock:
+            results.append({"task": tid, "lane": lane, "status": "pass" if rc == 0 else "fail", "rc": rc, "tail": tail})
+        print(f"[parallel] {tid} lane={lane_key} {'通过' if rc == 0 else '失败(' + str(rc) + ')'} :: {tail}")
+        if rc != 0:
+            stop.set()
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = []
+        for i, tid in enumerate(pending):
+            lane = lanes[i % len(lanes)]
+            futures.append(pool.submit(run_one, tid, lane))
+        for f in futures:
+            f.result()
+
+    runs_dir = HARNESS_ROOT / "runs" / paths.root.name
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    batch_path = runs_dir / f"batch_{stamp()}.json"
+    batch_path.write_text(json.dumps({
+        "batch": stamp(),
+        "adapter": adapter_name or "auto",
+        "workers": workers,
+        "lanes": lanes,
+        "results": results,
+        "finished_at": now_str(),
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    ok = sum(1 for r in results if r["status"] == "pass")
+    print(f"[parallel] 完成：通过 {ok} / {len(results)}，批次记录 {batch_path}")
+    return 0 if ok == len(results) and results else 1
+
+
+def pending_task_ids(tasks_text: str) -> list:
+    out = []
+    for m in re.finditer(TASK_LINE_RE.pattern, tasks_text, re.M):
+        if m.group(1) == " ":
+            out.append(m.group(2))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="跨项目全局 Harness 调度器（Stage 1）")
     ap.add_argument("--task", required=False, help="任务 ID，如 T01")
-    ap.add_argument("--adapter", default=None, choices=["mock", "api", "cli"], help="执行器后端（缺省读 .env 的 WORKER_BACKEND，否则 mock）")
+    ap.add_argument("--adapter", default=None, choices=["mock", "api", "cli", "codex"], help="执行器后端（缺省读 .env 的 WORKER_BACKEND，否则 mock）")
+    ap.add_argument("--lane", default=None, help="codex 执行器的 lane（凭据/并发槽名，映射到 $CODEX_HOME/<lane>.config.toml）")
+    ap.add_argument("--parallel", type=int, default=0, metavar="N", help="批量并行派工：同时跑 N 条待派任务（失败即停，不再领取新任务）")
     ap.add_argument("--api", default=None, help="执行本任务的 API 名称/别名（覆盖任务字段「执行器」与默认 API）")
     ap.add_argument("--plan", action="store_true", help="只打印派工计划（执行者/评审者/兜底链/隔离/验收），不执行任务")
     ap.add_argument("--list-apis", action="store_true", help="列出 config/apis.json 中注册的所有 API 后退出")
@@ -1212,6 +1829,8 @@ def main() -> int:
 
     paths = Paths(Path(args.project))
     load_env(HARNESS_ROOT / ".env", paths.root / ".env")
+    if args.lane:
+        os.environ["HARNESS_CODEX_LANE"] = args.lane
 
     if args.list_apis:
         try:
@@ -1224,9 +1843,18 @@ def main() -> int:
         if not paths.tasks.exists():
             print(f"[错误] 缺失状态文件：{paths.tasks}")
             return 1
-        plan_adapter = (args.adapter or os.environ.get("WORKER_BACKEND") or "mock").strip()
+        plan_adapter = (args.adapter or "").strip()
+        plan_route = (os.environ.get("HARNESS_ROUTE") or "auto").strip().lower()
+        if not plan_adapter and plan_route != "off":
+            if args.task and paths.tasks.exists():
+                try:
+                    plan_adapter, _ = route_adapter(find_task_block(read_text(paths.tasks), args.task))
+                except HarnessError:
+                    plan_adapter = None
+        if not plan_adapter:
+            plan_adapter = (os.environ.get("WORKER_BACKEND") or "mock").strip()
         if plan_adapter not in ADAPTERS:
-            print(f"[错误] 未知适配器：{plan_adapter}（可选 mock/api/cli）")
+            print(f"[错误] 未知适配器：{plan_adapter}（可选 mock/api/cli/codex）")
             return 1
         return print_plan(paths, args.task, plan_adapter, args.api)
     for f in (paths.spec, paths.tasks, paths.progress):
@@ -1237,6 +1865,9 @@ def main() -> int:
     if args.rollback:
         rollback(paths, args.rollback)
         return 0
+
+    if args.parallel and args.parallel > 0:
+        return run_parallel(paths, args, args.parallel)
 
     task_id = args.task
     if not task_id:
@@ -1258,17 +1889,31 @@ def main() -> int:
     iso = prepare_isolation(paths, task_id) if wants_isolation(task_block) else None
     run_paths = iso.paths if iso is not None else paths
 
-    adapter_name = (args.adapter or os.environ.get("WORKER_BACKEND") or "mock").strip()
+    env_backend = (os.environ.get("WORKER_BACKEND") or "").strip()
+    route_switch = (os.environ.get("HARNESS_ROUTE") or "auto").strip().lower()
+    if args.adapter:
+        adapter_name, routed_by = args.adapter, "cli"
+    elif route_switch != "off":
+        auto_name, routed_by = route_adapter(task_block)
+        adapter_name = (auto_name or "").strip() or (env_backend or "mock")
+        routed_by = routed_by if auto_name else "env"
+    else:
+        adapter_name, routed_by = (env_backend or "mock"), "env"
+    print(f"[route] 执行器={adapter_name}（来源：{routed_by}）")
     if adapter_name not in ADAPTERS:
-        print(f"[错误] 未知适配器：{adapter_name}（可选 mock/api/cli）")
+        print(f"[错误] 未知适配器：{adapter_name}（可选 mock/api/cli/codex）")
         return 1
     adapter_cls = ADAPTERS[adapter_name]
     adapter = adapter_cls(args.api)
 
     last_output = ""
     ok = False
+    t_start = time.time()
+    attempts_used = 0
+    verify_rc_last = None
     feedback = ""
     for attempt in range(1, MAX_RETRY + 1):
+        attempts_used = attempt
         print(f"[run] 适配器：{adapter.name} | 模式：{mode} | 第 {attempt}/{MAX_RETRY} 次尝试")
         try:
             adapter_ok, summary = adapter.run(task_id, task_block, spec_text, run_paths, feedback)
@@ -1289,6 +1934,7 @@ def main() -> int:
             continue
 
         rc, out = run_verify(verify_cmd, run_paths.root)
+        verify_rc_last = rc
         last_output += "\n[校验输出]\n" + out
         if rc != 0:
             deadline_fb = out.strip()
@@ -1348,6 +1994,18 @@ def main() -> int:
                 "project": str(paths.root),
                 "status": status,
                 "usage": getattr(adapter, "last_usage", None),
+                "lane": getattr(adapter, "last_lane", None),
+                "attempts": attempts_used,
+                "duration_ms": int((time.time() - t_start) * 1000),
+                "verify_cmd": verify_cmd,
+                "verify_rc": verify_rc_last,
+                "events_path": getattr(adapter, "last_events_path", None),
+                "artifacts": collect_artifacts(run_paths, files_str),
+                "error_kind": getattr(adapter, "last_error_kind", None),
+                "backoff_count": getattr(adapter, "last_backoff_count", 0),
+                "warmup_requests": getattr(adapter, "last_warmup_requests", 0),
+                "warmup_tokens": getattr(adapter, "last_warmup_tokens", 0),
+                "routed_by": routed_by,
                 "finished_at": now_str(),
             },
             ensure_ascii=False,
