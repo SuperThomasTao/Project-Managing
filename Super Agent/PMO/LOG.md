@@ -4,6 +4,50 @@
 
 ---
 
+## 2026-12-19 17:05 · I-010 定案 + 桥重启 + 语音实测链路
+
+- 用户拍板：桌宠定 WPF 浮窗版（`pet-win.ps1`）。Case B 作废；Rust 重写评估过（内存省约 10 倍，114MB vs 15–40MB），成本 1–2 天 + 工具链依赖，弃用。
+- DSH 关闭后重启 8788 桥（新代码生效，429 透传上线）；/health ok。
+- 语音链路实测：起一条 mock 交付任务触发桌宠气泡+播报；SAPI 单句直测命令已给用户。音色主观验收留用户。
+- 问题池：I-010 关闭；剩 E4（刻意延后）与存量小项。
+
+---
+
+## 2026-12-19 16:50 · P2 推进：C2 DshAdapter 落地（含深度评审回合）、Hub 三小口子、D4 语音
+
+- 派发矩阵生效后首轮实战：执行全部走 `-p doubao`（high），代码评审走 `-p deepseek`（max）。
+- C2 DshAdapter（完成）：`run_worker.py` 新增 text-only `DshAdapter`（Anthropic Messages → 直连桥，`POST /v1/messages`，交付物落盘模式，与 api 适配器同口径），注册进 `ADAPTER_REGISTRY`，支持 `--adapter dsh` 与任务字段「执行器：dsh」。实测：假文任务经桥→deepseek-v4-1，usage 195/160、163/108、153/89 三轮全通。
+- 深度评审回合（DeepSeek V4.1 max）：对 DshAdapter 独立评审，首行判 FAIL，给出 8 条问题；核实 6 条属实（桥把所有上游错误压成 502 导致 429 重试死代码、客户端 300s < 桥 600s、usage 残留、Timeout 误报为"桥未启动"、stop_reason=max_tokens 截断当成功、围栏剥离前判空）。全部修复（T9）：桥对 429 透传状态码与 Retry-After；适配器重试生效、超时对齐 600s、状态入口重置、异常分类收口、截断拒收、目录交付物防御；桩测 a/b/c 三场景通过 + 真桥回归通过。**注意：429 透传要等桥进程重启才生效**（当前 8788 桥为旧代码，未擅动用户 DSH 会话）。
+- Hub 三小口子（完成）：`GET /api/batches` + 看板「批次」折叠区（7 条批次可用）；启动打印 pid、端口占用退 3 并给排查命令；`--log-file` 5MB 轮转（.1/.2/.3）。8770 已切新代码。
+- D4 语音（代码完成，音色待人耳）：`pet-win.ps1` 加 SAPI 异步播报 + 右键静音切换 + `-Mute` 参数；本会话无音频引擎，静默降级验证通过；新实例已替换运行中旧桌宠。
+- I-013 追加：`WindowsApps\python.exe` 是转发 stub，会再拉起真 python 子进程——杀父不杀子，需按 CommandLine 找真身。
+- 走到哪：P2 = C2 完成 / D4 完成（人耳尾巴）/ E4 未做（刻意）；全局 28 条：完成 27、未做 1，≈96%。
+
+---
+
+## 2026-12-19 16:20 · 深度思考默认拉满（派发侧）
+
+- 用户偏好落地：执行类任务用 doubao-2.2-turbo + `model_reasoning_effort="high"`（写入 `~/.codex/doubao.config.toml`）；深度推理/评审类用新增的 `-p deepseek`（DeepSeek-V4.1，`model_reasoning_effort="max"`，`~/.codex/deepseek.config.toml`）。
+- lane 同步：`lanes/doubao-turbo` = high、`lanes/doubao-lite` = medium。
+- 实测：预热后两 profile 各跑一条 codex exec 探针，doubao 回 `OK-DOUBAO-HIGH`（带 reasoning 轨迹）、deepseek 回 `OK-DEEPSEEK-MAX`（reasoning tokens 24），均 exit 0。deepseek 在 codex 侧走方舟 responses 接口，会出现 "Model metadata not found" 警告，无功能影响。
+- sa-subagent skill 已更新派发矩阵：执行→doubao/high，评审与疑难→deepseek/max；机械任务可临时 `-c model_reasoning_effort="medium"` 降档省 token。
+
+---
+
+## 2026-12-19 16:00 · P1 清零：对话回放、存储抽象、桌宠浮窗、I-008 收口
+
+- 模式：Cursor 作调度与验收（sa-subagent），实现全部派给 Codex 侧 doubao-2.2-turbo（`codex exec -p doubao --json`，四轮派发均有 JSONL 审计），本侧独立复核后才算数。
+- D5 对话查看与回放（完成）：排查发现 `/api/turns` 后端其实早已落盘（`turns.py` + 路由，收官文档信息滞后），真正缺的只有前端。给 `index.html` 详情面板加「详情/轨迹」双 tab：assistant 气泡、可折叠思考过程、工具调用等宽块+exit 徽章、usage 与未知事件计数、加载/失败/无事件三态。实测 labcompare·T01 渲染 10 条轨迹（tool/reasoning/assistant 混排，usage 输入 47,614 / 输出 600）。
+- E2 存储抽象（完成）：`store.py` 新增 `StorageBackend` ABC，`FileStore` 继承；新增启动快照式 `MemoryStore` 与 `create_storage('file'|'memory')`；`server.py` 加 `--storage`（非法值退出码 2）。实测 file/memory 两种后端 `/api/tasks` 数据一致（23 任务 / 32 runs / 逐元素相等）。`run_worker.py` 加 `ADAPTER_REGISTRY` + `register_adapter()`，`ADAPTERS` 保留为别名，报错可选列表改动态。
+- I-008 运行中状态（关闭）：worker 启动即原子写 `*_running.json`（try/finally 保证清理），store 把 running 最高优先级映射「进行」。独立复测状态轨迹 `absent → 进行 → 交付`，零残留。
+- D3 桌宠常驻壳（完成最小版）：新增 `hub/pet-win.ps1`（WPF 置顶透明小猫浮窗，`assets/cat.gif` 逐帧动画 + 静态帧/emoji 兜底，可拖动，10s 轮询 Hub，交付/打回气泡队列，双击开看板）。实跑验证：窗口 180x180 可见，pid 8044 每 10s 建立一次 TCP 连接。方案冲突 I-010 转为占位决策（见 ISSUES）。
+- 事故与陷阱：8770 被 14:08 的陈旧 Hub 进程占用且静默拒绝新实例，`/api/turns` 看似 404——实为旧代码在服务；已停旧进程重启并记 I-013。
+- 走到哪：P1 8/8 = 100%（D3 为最小版）；全局 28 条：完成 25 / 部分 2（C2、D4）/ 未做 1（E4）= 93%。
+- 还差什么：P2 三条（C2 直连桥 provider 只需 `register_adapter("dsh", ...)` 加一个类；D4 语音人耳验收；E4 刻意延后）。看板 `batch_*.json` 无入口、Hub 无日志轮转仍挂账。
+- 派发成本：T2（run_worker+store 改造）单轮 input 204.9 万 token（cached 197.6 万、output 3.3 万），深度会话时留意重读开销。
+
+---
+
 ## 2026-12-19 05:50 · DeepSeek-V4.1 深度思考默认拉满
 
 - 做了什么：桥改为默认开思考（`ARK_BRIDGE_THINKING` 默认 `on`）、默认档位 `max`（`ARK_REASONING_EFFORT`）、缺省 `max_tokens` 抬到 32768（`ARK_MAX_TOKENS`），并把 `reasoning_content` 默认透传成 Anthropic `thinking` 块（含流式 `thinking_delta`，可用 `ARK_BRIDGE_REASONING=none` 关闭）。DSH 配置 `thinking: disabled → enabled`，备份 `dsh/backup/cordis.patch.yml.20261219-thinking.bak`。

@@ -413,13 +413,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         print(f"[bridge] {self.address_string()} {self.command} {urlparse(self.path).path}")
 
-    def _json(self, obj, code=200):
+    def _json(self, obj, code=200, headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if headers:
+            for key, value in headers.items():
+                self.send_header(key, str(value))
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _begin_sse(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
 
     def do_GET(self):
         path = urlparse(self.path).path
@@ -482,6 +492,11 @@ class Handler(BaseHTTPRequestHandler):
                     data = json.loads(resp.read().decode("utf-8", "replace"))
             except urllib.error.HTTPError as exc:
                 detail = exc.read().decode("utf-8", "replace")[:800]
+                if exc.code == 429:
+                    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                    extra_headers = {"Retry-After": retry_after} if retry_after else None
+                    self._json({"type": "error", "error": {"type": "api_error", "message": f"ark 429: {detail}"}}, 429, extra_headers)
+                    return
                 self._json({"type": "error", "error": {"type": "api_error", "message": f"ark {exc.code}: {detail}"}}, 502)
                 return
             except Exception as exc:
@@ -490,16 +505,42 @@ class Handler(BaseHTTPRequestHandler):
             self._json(openai_to_anthropic(data, model, request_model))
             return
 
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
         tr = StreamTranslator(model, request_model)
+        try:
+            resp = urllib.request.urlopen(req, timeout=900)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:600]
+            log(f"上游失败 {exc.code}: {detail}")
+            if exc.code == 429:
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                extra_headers = {"Retry-After": retry_after} if retry_after else None
+                self._json({"type": "error", "error": {"type": "api_error", "message": f"ark 429: {detail}"}}, 429, extra_headers)
+                return
+            self._begin_sse()
+            try:
+                self.wfile.write(tr.start())
+                self.wfile.write(tr._ev("error", {"type": "error", "error": {
+                    "type": "api_error", "message": f"ark {exc.code}: {detail}"}}))
+                self.wfile.flush()
+            except OSError:
+                pass
+            return
+        except Exception as exc:
+            log(f"异常：{exc}")
+            self._begin_sse()
+            try:
+                self.wfile.write(tr.start())
+                self.wfile.write(tr._ev("error", {"type": "error", "error": {"type": "api_error", "message": str(exc)[:300]}}))
+                self.wfile.flush()
+            except OSError:
+                pass
+            return
+
+        self._begin_sse()
         try:
             self.wfile.write(tr.start())
             self.wfile.flush()
-            with urllib.request.urlopen(req, timeout=900) as resp:
+            with resp:
                 for line in resp:
                     line = line.strip()
                     if not line.startswith(b"data:"):
@@ -522,15 +563,6 @@ class Handler(BaseHTTPRequestHandler):
             log(f"done stream model={model} stop={tr.stop_reason} in={tr.input_tokens} out={tr.output_tokens}")
         except (BrokenPipeError, ConnectionResetError):
             return
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:600]
-            log(f"上游失败 {exc.code}: {detail}")
-            try:
-                self.wfile.write(tr._ev("error", {"type": "error", "error": {
-                    "type": "api_error", "message": f"ark {exc.code}: {detail}"}}))
-                self.wfile.flush()
-            except OSError:
-                pass
         except Exception as exc:
             log(f"异常：{exc}")
             try:
@@ -538,7 +570,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
             except OSError:
                 pass
-
 
 CONFIG = {"model": DEFAULT_MODEL, "port": 8788, "bind": "127.0.0.1"}
 

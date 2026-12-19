@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 import json
 import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -32,7 +34,44 @@ def _read(path: Path, limit: Optional[int] = None) -> str:
     return text[:limit] if limit else text
 
 
-class FileStore:
+class StorageBackend(ABC):
+    """存储后端抽象基类：方法签名与 FileStore 的 public 接口保持一致。
+
+    切换存储实现（例如未来的对象存储）时只需实现本接口，
+    build_snapshot/build_deliverables 等上层聚合与调度代码无需改动。
+    """
+
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        ...
+
+    @abstractmethod
+    def load_runs(self) -> list:
+        ...
+
+    @abstractmethod
+    def load_batches(self, project: Optional[str] = None, limit: Optional[int] = 50) -> list:
+        ...
+
+    @abstractmethod
+    def project_paths(self) -> dict:
+        ...
+
+    @abstractmethod
+    def load_tasks(self, project_path: Path) -> list:
+        ...
+
+    @abstractmethod
+    def read_text_file(self, project_path: Path, rel: str, limit: int = 4000) -> str:
+        ...
+
+    @abstractmethod
+    def git_diff(self, project_path: Path, rel: str, limit: int = 20000) -> dict:
+        ...
+
+
+class FileStore(StorageBackend):
     """本地文件存储。换成对象存储时，只要实现同名方法。"""
 
     name = "file"
@@ -60,6 +99,138 @@ class FileStore:
                 out.append(rec)
         out.sort(key=lambda r: r.get("_mtime", 0), reverse=True)
         return out
+
+    # ---- 批次汇总 ----
+    def load_batches(self, project: Optional[str] = None, limit: Optional[int] = 50) -> list:
+        out = []
+        if not RUNS.exists():
+            return out
+        runs_root = RUNS.resolve()
+        if project:
+            resolved_dir = (RUNS / project).resolve()
+            if resolved_dir.parent != runs_root or not resolved_dir.is_dir():
+                return out
+            proj_dirs = [resolved_dir]
+        else:
+            proj_dirs = sorted(path for path in RUNS.iterdir() if path.is_dir())
+        for proj_dir in proj_dirs:
+            if not proj_dir.is_dir():
+                continue
+            for batch_file in sorted(proj_dir.glob("batch_*.json")):
+                try:
+                    mtime = batch_file.stat().st_mtime
+                    raw = json.loads(_read(batch_file))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if not isinstance(raw, dict):
+                    raw = {}
+                out.append((mtime, self._normalize_batch(proj_dir.name, batch_file, raw)))
+        out.sort(key=lambda item: item[0], reverse=True)
+        batches = [rec for _, rec in out]
+        if limit is not None:
+            try:
+                limit_value = max(0, int(limit))
+            except (TypeError, ValueError):
+                limit_value = 50
+            batches = batches[:limit_value]
+        return batches
+
+    @staticmethod
+    def _first_present(raw: dict, keys: tuple):
+        for key in keys:
+            if key in raw and raw[key] is not None and raw[key] != "":
+                return raw[key]
+        return None
+
+    @staticmethod
+    def _batch_count(raw: dict, tasks: list, kind: str) -> Optional[int]:
+        keys = (
+            ("pass_count", "passed_count", "passed", "pass", "ok_count", "success_count", "succeeded")
+            if kind == "pass" else
+            ("fail_count", "failed_count", "failed", "fail", "error_count", "errors")
+        )
+        containers = [raw]
+        for key in ("summary", "stats", "counts"):
+            value = raw.get(key)
+            if isinstance(value, dict):
+                containers.append(value)
+        for container in containers:
+            for key in keys:
+                value = container.get(key)
+                if isinstance(value, bool):
+                    continue
+                if isinstance(value, (int, float)):
+                    return int(value)
+                if isinstance(value, str) and value.strip().isdigit():
+                    return int(value.strip())
+        wanted = {
+            "pass": {"pass", "passed", "ok", "success", "succeeded"},
+            "fail": {"fail", "failed", "error", "errored"},
+        }[kind]
+        return sum(1 for task in tasks if str(task.get("status") or "").lower() in wanted)
+
+    @classmethod
+    def _normalize_batch(cls, project: str, batch_file: Path, raw: dict) -> dict:
+        raw_tasks = None
+        for key in ("results", "tasks", "items"):
+            candidate = raw.get(key)
+            if isinstance(candidate, list):
+                raw_tasks = candidate
+                break
+            if raw_tasks is None and isinstance(candidate, dict):
+                raw_tasks = list(candidate.values())
+        tasks = []
+        for item in raw_tasks or []:
+            if not isinstance(item, dict):
+                tasks.append({"task": str(item), "status": None, "lane": None})
+                continue
+            task_id = cls._first_present(item, ("task", "task_id", "id", "name"))
+            status = cls._first_present(item, ("status", "state", "result"))
+            lane = cls._first_present(item, ("lane", "worker", "channel"))
+            tasks.append({
+                "task": str(task_id) if task_id is not None else None,
+                "status": str(status).lower() if status is not None else None,
+                "lane": lane,
+            })
+
+        lanes = raw.get("lanes")
+        if not isinstance(lanes, list):
+            lanes = []
+        if not lanes:
+            lanes = sorted({task["lane"] for task in tasks if task.get("lane") is not None})
+
+        generated_at = cls._first_present(raw, (
+            "generated_at", "finished_at", "completed_at", "created_at", "started_at", "time", "timestamp",
+        ))
+        if isinstance(generated_at, (int, float)) and not isinstance(generated_at, bool):
+            timestamp = float(generated_at)
+            if timestamp > 10_000_000_000:
+                timestamp /= 1000.0
+            try:
+                generated_at = datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec="seconds")
+            except (OverflowError, OSError, ValueError):
+                generated_at = str(generated_at)
+
+        workers = cls._first_present(raw, ("workers", "worker_count", "concurrency", "parallel"))
+        if isinstance(workers, str) and workers.strip().isdigit():
+            workers = int(workers.strip())
+        batch_id = cls._first_present(raw, ("batch_id", "batch", "id", "run_id"))
+        if batch_id is None:
+            batch_id = batch_file.stem[6:] if batch_file.stem.startswith("batch_") else batch_file.stem
+
+        return {
+            "project": project,
+            "file": batch_file.name,
+            "batch_id": str(batch_id),
+            "generated_at": generated_at if generated_at is not None else None,
+            "adapter": cls._first_present(raw, ("adapter", "executor", "engine", "runner")),
+            "workers": workers,
+            "lanes": lanes,
+            "tasks": tasks,
+            "pass_count": cls._batch_count(raw, tasks, "pass"),
+            "fail_count": cls._batch_count(raw, tasks, "fail"),
+            "raw_path": str(batch_file.resolve()),
+        }
 
     # ---- 项目 ----
     def project_paths(self) -> dict:
@@ -179,7 +350,72 @@ class FileStore:
         return _read(p, limit)
 
 
-def build_snapshot(store: FileStore) -> dict:
+class MemoryStore(StorageBackend):
+    """内存快照存储：启动时用 FileStore 一次性读入 runs/projects，任务按需缓存。
+
+    非生产实现，目的是证明“换实现不改上层”。
+    read_text_file 与 git_diff 依赖实时文件/git，仍直接委托 FileStore。
+    """
+
+    name = "memory"
+
+    def __init__(self, delegate: Optional[FileStore] = None):
+        self._fs = delegate or FileStore()
+        self._runs = self._fs.load_runs()
+        self._batches = self._fs.load_batches(limit=None)
+        self._projects = self._fs.project_paths()
+        self._tasks_cache: dict = {}
+
+    def load_runs(self) -> list:
+        # 返回浅拷贝，避免调用方 pop("_mtime") 等操作污染启动快照。
+        return [dict(rec) for rec in self._runs]
+
+    def load_batches(self, project: Optional[str] = None, limit: Optional[int] = 50) -> list:
+        rows = []
+        for rec in self._batches:
+            if project and rec.get("project") != project:
+                continue
+            rows.append({
+                **rec,
+                "lanes": list(rec.get("lanes") or []),
+                "tasks": [dict(task) for task in rec.get("tasks") or []],
+            })
+        if limit is not None:
+            try:
+                limit_value = max(0, int(limit))
+            except (TypeError, ValueError):
+                limit_value = 50
+            rows = rows[:limit_value]
+        return rows
+
+    def project_paths(self) -> dict:
+        return dict(self._projects)
+
+    def load_tasks(self, project_path: Path) -> list:
+        key = str(project_path)
+        if key not in self._tasks_cache:
+            self._tasks_cache[key] = self._fs.load_tasks(project_path)
+        return self._tasks_cache[key]
+
+    def read_text_file(self, project_path: Path, rel: str, limit: int = 4000) -> str:
+        return self._fs.read_text_file(project_path, rel, limit)
+
+    def git_diff(self, project_path: Path, rel: str, limit: int = 20000) -> dict:
+        # diff 依赖本机 git 命令与工作区文件，内存快照不复制仓库内容，直接委托 FileStore。
+        return self._fs.git_diff(project_path, rel, limit)
+
+
+def create_storage(kind: str) -> StorageBackend:
+    """按名字创建存储后端：file=本地文件（默认），memory=启动内存快照。"""
+    normalized = (kind or "file").strip().lower()
+    if normalized == "file":
+        return FileStore()
+    if normalized == "memory":
+        return MemoryStore()
+    raise ValueError(f"未知存储实现：{kind}（可选 file/memory）")
+
+
+def build_snapshot(store: StorageBackend) -> dict:
     """把 runs + 三件套归一成任务视图。状态派生规则见 PMO/契约与验收.md。"""
     runs = store.load_runs()
     latest_by_task = {}
@@ -201,7 +437,9 @@ def build_snapshot(store: FileStore) -> dict:
         for t in tasks:
             key = (path.name, t["task"])
             rec = latest_by_task.get(key)
-            if t["checked"] or (rec and rec.get("status") == "pass"):
+            if rec and rec.get("status") == "running":
+                state = "进行"
+            elif t["checked"] or (rec and rec.get("status") == "pass"):
                 state = "交付"
             elif rec and rec.get("status") == "fail":
                 state = "打回"
@@ -237,7 +475,7 @@ def build_snapshot(store: FileStore) -> dict:
     return {"generated_at": _now(), "tasks": views, "runs_total": len(runs)}
 
 
-def build_deliverables(store: FileStore) -> dict:
+def build_deliverables(store: StorageBackend) -> dict:
     snap = build_snapshot(store)
     projects = store.project_paths()
     items = []

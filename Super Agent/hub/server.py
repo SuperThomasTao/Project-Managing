@@ -14,6 +14,7 @@
     GET /api/tasks
     GET /api/deliverables
     GET /api/runs?limit=100
+    GET /api/batches?project=<可选>&limit=50
     GET /api/events           SSE，支持 Last-Event-ID 补发
     GET /                     看板前端
 """
@@ -31,6 +32,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import store
+import turns
 
 HERE = Path(__file__).resolve().parent
 MAX_EVENTS = 500
@@ -43,6 +45,67 @@ STATE = {
 }
 STORE = store.FileStore()
 CONFIG = {"token": None, "bind": "127.0.0.1", "port": 8770}
+LOG_SINK = None
+MAX_LOG_BYTES = 5 * 1024 * 1024
+LOG_BACKUP_COUNT = 3
+
+
+class LogSink:
+    """控制台行为不变；每条输出额外追加到文件，并在写入前按大小轮转。"""
+
+    def __init__(self, path: str, max_bytes: int = MAX_LOG_BYTES, backups: int = LOG_BACKUP_COUNT):
+        self.path = Path(path).expanduser()
+        self.max_bytes = max_bytes
+        self.backups = backups
+        self.lock = threading.Lock()
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+
+    def emit(self, message: str) -> None:
+        print(message)
+        with self.lock:
+            try:
+                self._rotate_if_needed()
+                with self.path.open("a", encoding="utf-8") as handle:
+                    handle.write(message + "\n")
+            except OSError as exc:
+                print(f"[警告] 日志文件写入失败：{exc}")
+
+    def _rotate_if_needed(self) -> None:
+        try:
+            if not self.path.exists() or self.path.stat().st_size <= self.max_bytes:
+                return
+            oldest = self.path.with_name(f"{self.path.name}.{self.backups}")
+            if oldest.exists():
+                oldest.unlink()
+            for index in range(self.backups - 1, 0, -1):
+                source = self.path.with_name(f"{self.path.name}.{index}")
+                target = self.path.with_name(f"{self.path.name}.{index + 1}")
+                if source.exists():
+                    if target.exists():
+                        target.unlink()
+                    os.replace(source, target)
+            first = self.path.with_name(f"{self.path.name}.1")
+            if first.exists():
+                first.unlink()
+            os.replace(self.path, first)
+        except OSError as exc:
+            print(f"[警告] 日志轮转失败：{exc}")
+
+
+def emit(message: str = "") -> None:
+    sink = LOG_SINK
+    if sink is None:
+        print(message)
+    else:
+        sink.emit(message)
+
+
+class HubHTTPServer(ThreadingHTTPServer):
+    # Windows 下显式关闭地址复用，确保旧实例占用端口时第二个进程收到 10048。
+    allow_reuse_address = False
 
 
 def now_iso() -> str:
@@ -103,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
         if "/api/events" in self.path:
             return
         safe = urlparse(self.path).path
-        print(f"[hub] {self.address_string()} {self.command} {safe} -> {args[1] if len(args) > 1 else ''}")
+        emit(f"[hub] {self.address_string()} {self.command} {safe} -> {args[1] if len(args) > 1 else ''}")
 
     # ---- 工具 ----
     def _authorized(self) -> bool:
@@ -166,6 +229,34 @@ class Handler(BaseHTTPRequestHandler):
             for r in runs:
                 r.pop("_mtime", None)
             self._json({"generated_at": now_iso(), "runs": runs})
+            return
+        if path == "/api/batches":
+            q = parse_qs(parsed.query)
+            project = (q.get("project") or [""])[0].strip() or None
+            raw_limit = q.get("limit", ["50"])[0]
+            try:
+                limit = int(raw_limit)
+            except (TypeError, ValueError):
+                limit = 50
+            limit = max(1, min(limit, 500))
+            batches = STORE.load_batches(project=project, limit=limit)
+            self._json({"generated_at": now_iso(), "batches": batches})
+            return
+        if path == "/api/turns":
+            q = parse_qs(parsed.query)
+            project = (q.get("project") or [""])[0]
+            task = (q.get("task") or [""])[0]
+            if not project or not task:
+                self._json({"error": "project 或 task 缺失"}, 400)
+                return
+            record = next(
+                (r for r in STORE.load_runs() if r.get("_project") == project and r.get("task") == task),
+                None,
+            )
+            if record is None:
+                self._json({"error": "run record not found"}, 404)
+                return
+            self._json(turns.load_turns(record))
             return
         if path == "/api/diff":
             q = parse_qs(parsed.query)
@@ -242,26 +333,48 @@ def main() -> int:
     ap.add_argument("--bind", default=os.environ.get("HUB_BIND", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("HUB_PORT", "8770")))
     ap.add_argument("--token", default=os.environ.get("HUB_TOKEN"))
+    ap.add_argument("--storage", default=os.environ.get("HUB_STORAGE", "file"),
+                    help="存储后端：file（本地文件，默认）或 memory（启动内存快照）")
+    ap.add_argument("--log-file", default=os.environ.get("HUB_LOG_FILE", ""),
+                    help="同时追加写入的日志文件；为空则只输出到控制台")
     ap.add_argument("--allow-insecure-no-token", dest="allow_insecure", action="store_true",
                     help="绑定非回环地址时允许无 token（不建议）")
     args = ap.parse_args()
+
+    global STORE, LOG_SINK
+    if args.log_file.strip():
+        LOG_SINK = LogSink(args.log_file.strip())
+
+    try:
+        STORE = store.create_storage(args.storage)
+    except ValueError as exc:
+        emit(f"[错误] {exc}")
+        return 2
 
     CONFIG.update({"bind": args.bind, "port": args.port, "token": args.token})
 
     loopback = args.bind in ("127.0.0.1", "localhost", "::1")
     if not loopback and not args.token and not args.allow_insecure:
-        print("[错误] 绑定非回环地址时必须同时提供 --token（或用 --allow-insecure-no-token 显式确认风险）。")
+        emit("[错误] 绑定非回环地址时必须同时提供 --token（或用 --allow-insecure-no-token 显式确认风险）。")
         return 2
     threading.Thread(target=watcher, daemon=True).start()
 
-    httpd = ThreadingHTTPServer((args.bind, args.port), Handler)
+    try:
+        httpd = HubHTTPServer((args.bind, args.port), Handler)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 10048:
+            emit(f"[错误] 端口 {args.port} 已被占用（可能已有 Hub 在运行）。查看占用：Get-NetTCPConnection -LocalPort {args.port} -State Listen。如需服务新代码请先结束旧进程再启动。")
+        else:
+            emit(str(exc))
+        return 3
+
     shown = "127.0.0.1" if args.bind in ("0.0.0.0", "") else args.bind
-    print(f"[hub] 启动：http://{shown}:{args.port}  (bind={args.bind}, storage={STORE.name}, token={'on' if args.token else 'off'})")
-    print(f"[hub] 数据源：{store.RUNS}")
+    emit(f"[hub] 启动：pid={os.getpid()} http://{shown}:{args.port}  (bind={args.bind}, storage={STORE.name}, token={'on' if args.token else 'off'})")
+    emit(f"[hub] 数据源：{store.RUNS}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\n[hub] 已停止")
+        emit("\n[hub] 已停止")
     return 0
 
 

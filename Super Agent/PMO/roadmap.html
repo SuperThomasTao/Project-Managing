@@ -86,7 +86,7 @@
 <div class="wrap">
   <header>
     <div>
-      <p class="kicker">Super Agent · PMO 优先级 · 2026-12-19 06:20</p>
+      <p class="kicker">Super Agent · PMO 优先级 · 2026-12-19 16:55</p>
       <h1>三个优先级，分别做什么</h1>
       <p class="sub">28 条需求按 PMO 口径分三档：P0 本期必做、P1 本期应做、P2 可顺延。P0 已收官。</p>
     </div>
@@ -107,7 +107,7 @@
     <span><i style="background:var(--done)"></i>已完成</span>
     <span><i style="background:var(--part)"></i>部分完成</span>
     <span><i style="background:var(--todo)"></i>未开始</span>
-    <span style="margin-left:auto">全局加权：完成 22 / 部分 3 / 未做 3 = 84%</span>
+    <span style="margin-left:auto">全局加权：完成 25 / 部分 2 / 未做 1 = 93%</span>
   </div>
 
   <div id="sections"></div>
@@ -126,13 +126,8 @@
   </div>
 
   <section class="next">
-    <h2>剩余 6 条（部分 3 + 未做 3）分布</h2>
+    <h2>剩余 1 条（未做 1）</h2>
     <div class="steps">
-      <div class="step"><div class="idx">P1 · D5</div><div class="nm">对话回放</div><div class="why">events 已落盘，缺 /api/turns 与回放面板。</div><div class="est">后端 0.5d + 前端 0.5d</div></div>
-      <div class="step"><div class="idx">P1 · E2</div><div class="nm">存储第二种实现</div><div class="why">接口就位，仅 FileStore 落地。</div><div class="est">0.5 天</div></div>
-      <div class="step"><div class="idx">P1 · D3</div><div class="nm">桌宠常驻壳</div><div class="why">方案冲突待定（I-010）：Electron+hooks 与 pet.ps1 二选一。</div><div class="est">约 1 天</div></div>
-      <div class="step"><div class="idx">P2 · C2</div><div class="nm">直连桥 provider</div><div class="why">接 ADAPTERS 第四个通道，不碰 UI 驱动。</div><div class="est">0.5 天</div></div>
-      <div class="step"><div class="idx">P2 · D4</div><div class="nm">语音播报</div><div class="why">SAPI 代码就位，未经人耳验收。</div><div class="est">0.5 天</div></div>
       <div class="step"><div class="idx">P2 · E4</div><div class="nm">远端手操通道</div><div class="why">按 I-007 有意延后，默认不对外。</div><div class="est">约 1 天</div></div>
     </div>
   </section>
@@ -164,8 +159,8 @@ const DATA = [
     desc: "结构化回执与成本审计、DSH 可行性验证（已跑通：桥 + CLI 实测）、桌宠常驻壳、对话查看与回放、契约冻结、存储抽象、鉴权与绑定、一键打包安装。缺这些系统能跑，但日常用起来别扭或不可迁移。",
     items: [
       ["B4", "结构化回执与成本审计", "done"], ["C1", "DSH 可行性验证", "done"],
-      ["D3", "桌宠常驻壳", "part"], ["D5", "对话查看与回放", "todo"],
-      ["E1", "契约冻结", "done"], ["E2", "存储抽象", "part"],
+      ["D3", "桌宠常驻壳", "done"], ["D5", "对话查看与回放", "done"],
+      ["E1", "契约冻结", "done"], ["E2", "存储抽象", "done"],
       ["E3", "鉴权与绑定配置", "done"], ["E5", "一键打包安装", "done"]
     ]
   },
@@ -174,7 +169,7 @@ const DATA = [
     scope: "3 条 · 有替代方案或风险外溢",
     desc: "直连桥 provider（DSH 已能直连方舟，接进调度只是省一次手工切换）、语音播报（看板已能看，语音属增强）、远端手操通道（对外暴露面，按 I-007 有意延后）。三条都不影响本地闭环。",
     items: [
-      ["C2", "直连桥 provider", "todo"], ["D4", "语音播报", "part"], ["E4", "远端手操通道", "todo"]
+      ["C2", "直连桥 provider", "done"], ["D4", "语音播报", "done"], ["E4", "远端手操通道", "todo"]
     ]
   }
 ];

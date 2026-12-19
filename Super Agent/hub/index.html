@@ -45,6 +45,38 @@
   .tabs button.active { border-color:var(--accent); color:var(--accent); }
   .deliv { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; font-size:12px; }
   .deliv code { font-size:11px; color:var(--muted); }
+  #p-trace .tr-list { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+  .tr-assistant { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+  .tr-reasoning { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:5px 10px; }
+  .tr-reasoning summary { cursor:pointer; user-select:none; }
+  .tr-reasoning[open] summary { margin-bottom:4px; }
+  .tr-r-body { white-space:pre-wrap; word-break:break-word; }
+  .tr-tool { position:relative; border:1px solid var(--line); border-radius:8px; }
+  .tr-tool pre { margin:0; padding:8px 76px 8px 10px; }
+  .tr-code { position:absolute; top:6px; right:8px; font-size:10px; line-height:1.6; border-radius:99px; padding:0 7px; background:var(--card); border:1px solid var(--line); color:var(--muted); }
+  .tr-code.ok { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 40%,transparent); }
+  .tr-code.bad { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 40%,transparent); }
+  .tr-meta { display:flex; flex-wrap:wrap; gap:12px; margin-top:10px; font-size:11px; color:var(--muted); }
+  .tr-err { color:var(--bad); font-size:12px; margin-top:10px; }
+  .batch-bar { margin:0 16px; border:1px solid var(--line); background:color-mix(in srgb, var(--card) 70%, transparent); border-radius:8px; padding:5px 10px; font-size:12px; color:var(--muted); }
+  .batch-bar > summary { cursor:pointer; user-select:none; }
+  .batch-bar > summary b { color:var(--ink); font-weight:600; }
+  .batch-list { display:flex; flex-direction:column; gap:2px; margin-top:6px; }
+  .batch-item { border-top:1px solid var(--line); padding:4px 0; }
+  .batch-item:first-child { border-top:0; }
+  .batch-item > summary { cursor:pointer; display:flex; gap:8px; align-items:center; flex-wrap:wrap; list-style:none; }
+  .batch-item > summary::-webkit-details-marker { display:none; }
+  .batch-item > summary::before { content:"▸"; color:var(--muted); display:inline-block; transition:transform .12s ease; }
+  .batch-item[open] > summary::before { transform:rotate(90deg); }
+  .batch-project { color:var(--ink); font-weight:600; min-width:74px; }
+  .batch-time { min-width:132px; }
+  .batch-spacer { flex:1; }
+  .batch-counts { display:flex; gap:6px; }
+  .batch-tasks { display:flex; flex-direction:column; gap:3px; margin:6px 0 4px 18px; }
+  .batch-task { display:flex; align-items:center; gap:8px; }
+  .batch-task .batch-task-id { width:48px; color:var(--ink); }
+  .batch-task .pill { min-width:54px; text-align:center; }
+  .batch-lane { color:var(--muted); }
 </style>
 </head>
 <body>
@@ -61,28 +93,42 @@
   </div>
 </header>
 
+<details id="batch-bar" class="batch-bar" hidden>
+  <summary>批次 <b id="batch-count">0</b> <span>（展开查看批次与任务明细）</span></summary>
+  <div id="batch-list" class="batch-list"></div>
+</details>
+
 <main id="board"></main>
 
 <aside id="panel">
   <span class="close" onclick="closePanel()">✕</span>
   <h3 id="p-title">—</h3>
+  <div class="tabs">
+    <button id="tab-detail" class="active" onclick="switchTab('detail')">详情</button>
+    <button id="tab-trace" onclick="switchTab('trace')">轨迹</button>
+  </div>
   <div id="p-body"></div>
+  <div id="p-trace" hidden></div>
 </aside>
 
 <script>
 const COLS = ["待派", "进行", "验收", "打回", "交付"];
 let TASKS = [];
+let BATCHES = [];
 let DELIV = new Map();
 
 const fmt = n => (n == null ? "—" : Number(n).toLocaleString("en-US"));
 const short = n => (n == null ? "—" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 
 async function load() {
-  const [t, d] = await Promise.all([
+  const [t, d, b] = await Promise.all([
     fetch("/api/tasks").then(r => r.json()),
     fetch("/api/deliverables").then(r => r.json()).catch(() => ({ items: [] })),
+    fetch("/api/batches?limit=50").then(r => r.json()).catch(() => ({ batches: [] })),
   ]);
   TASKS = t.tasks || [];
+  BATCHES = Array.isArray(b.batches) ? b.batches : [];
+  renderBatches();
   DELIV = new Map();
   for (const it of (d.items || [])) {
     const k = it.project + "/" + it.task;
@@ -90,6 +136,68 @@ async function load() {
     DELIV.get(k).push(it);
   }
   render(t.generated_at);
+}
+
+function batchStatusClass(status) {
+  const value = String(status || "").toLowerCase();
+  if (["pass", "passed", "ok", "success", "succeeded"].includes(value)) return "ok";
+  if (["fail", "failed", "error", "errored"].includes(value)) return "bad";
+  if (["running", "queued", "pending", "in_flight"].includes(value)) return "warn";
+  return "";
+}
+
+function batchCount(value) {
+  return value == null ? "—" : String(value);
+}
+
+function renderBatches() {
+  const bar = document.getElementById("batch-bar");
+  const list = document.getElementById("batch-list");
+  if (!BATCHES.length) {
+    bar.hidden = true;
+    list.innerHTML = "";
+    return;
+  }
+
+  const outerOpen = bar.open;
+  const openKeys = new Set(
+    Array.from(list.querySelectorAll("details[data-batch-key][open]"))
+      .map(el => el.dataset.batchKey)
+  );
+  document.getElementById("batch-count").textContent = BATCHES.length;
+  list.innerHTML = BATCHES.map((batch, index) => {
+    const key = escapeHtml(String(batch.project || "") + "|" + String(batch.file || batch.batch_id || index));
+    const tasks = (Array.isArray(batch.tasks) ? batch.tasks : []).map(task => {
+      const status = task.status || "unknown";
+      const statusClass = batchStatusClass(status);
+      return `<div class="batch-task">
+        <span class="batch-task-id">${escapeHtml(task.task || "—")}</span>
+        <span class="pill ${statusClass}">${escapeHtml(status)}</span>
+        <span class="batch-lane">${escapeHtml(task.lane || "—")}</span>
+      </div>`;
+    }).join("");
+    const time = escapeHtml(String(batch.generated_at || "—").replace("T", " ").slice(0, 19));
+    const workers = batch.workers == null ? "—" : escapeHtml(String(batch.workers));
+    return `<details class="batch-item" data-batch-key="${key}">
+      <summary>
+        <span class="batch-project">${escapeHtml(batch.project || "—")}</span>
+        <span class="batch-time">${time}</span>
+        <span class="pill">${escapeHtml(batch.adapter || "—")}</span>
+        <span class="pill">workers ${workers}</span>
+        <span class="batch-spacer"></span>
+        <span class="batch-counts">
+          <span class="pill ok">通过 ${batchCount(batch.pass_count)}</span>
+          <span class="pill bad">失败 ${batchCount(batch.fail_count)}</span>
+        </span>
+      </summary>
+      <div class="batch-tasks">${tasks || '<span class="empty">无任务明细</span>'}</div>
+    </details>`;
+  }).join("");
+  bar.open = outerOpen;
+  for (const item of list.querySelectorAll("details[data-batch-key]")) {
+    if (openKeys.has(item.dataset.batchKey)) item.open = true;
+  }
+  bar.hidden = false;
 }
 
 function render(generatedAt) {
@@ -162,6 +270,88 @@ function openPanel(t) {
     : '<div class="deliv" style="color:var(--muted)">无记录产物</div>';
   document.getElementById("p-body").innerHTML = `<div class="kv">${kv}</div>${acc}<div style="margin-top:12px;font-size:12px;color:var(--muted)">交付物</div>${dl}`;
   panel.classList.add("open");
+  traceTask = t;
+  traceLoadedKey = "";
+  traceReqId++;
+  document.getElementById("p-trace").innerHTML = "";
+  showTab("detail");
+}
+
+let traceTask = null;
+let traceLoadedKey = "";
+let traceReqId = 0;
+
+function showTab(name) {
+  const isTrace = name === "trace";
+  document.getElementById("tab-detail").classList.toggle("active", !isTrace);
+  document.getElementById("tab-trace").classList.toggle("active", isTrace);
+  document.getElementById("p-body").hidden = isTrace;
+  document.getElementById("p-trace").hidden = !isTrace;
+}
+
+function switchTab(name) {
+  showTab(name);
+  if (name !== "trace") return;
+  loadTrace().then(() => {
+    requestAnimationFrame(() => {
+      const panel = document.getElementById("panel");
+      panel.scrollTop = panel.scrollHeight;
+    });
+  });
+}
+
+async function loadTrace() {
+  if (!traceTask) return;
+  const key = traceTask.project + "/" + traceTask.task;
+  const box = document.getElementById("p-trace");
+  if (traceLoadedKey === key) return;
+  const reqId = ++traceReqId;
+  box.innerHTML = '<div class="empty">加载中…</div>';
+  let data;
+  try {
+    const qs = new URLSearchParams({ project: traceTask.project, task: traceTask.task });
+    const resp = await fetch("/api/turns?" + qs.toString());
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    data = await resp.json();
+  } catch (err) {
+    if (reqId !== traceReqId) return;
+    traceLoadedKey = "";
+    box.innerHTML = `<div class="tr-err">轨迹加载失败：${escapeHtml(err && err.message ? err.message : String(err))}</div>`;
+    return;
+  }
+  if (reqId !== traceReqId) return;
+  traceLoadedKey = key;
+  box.innerHTML = renderTrace(data);
+}
+
+function renderTrace(data) {
+  if (!data || data.exists === false) {
+    return '<div class="empty">该任务无事件文件（可能是 mock/api 执行器）</div>';
+  }
+  const turns = Array.isArray(data.turns) ? data.turns : [];
+  const items = turns.map(renderTurn).join("");
+  const usage = data.usage || {};
+  const tin = usage.input_tokens != null ? usage.input_tokens : usage.prompt_tokens;
+  const tout = usage.output_tokens != null ? usage.output_tokens : usage.completion_tokens;
+  const meta = [];
+  if (tin != null) meta.push(`<span>输入 ${fmt(tin)}</span>`);
+  if (tout != null) meta.push(`<span>输出 ${fmt(tout)}</span>`);
+  if (data.unknown_count > 0) meta.push(`<span>另有 ${data.unknown_count} 条未知事件</span>`);
+  const metaHtml = meta.length ? `<div class="tr-meta">${meta.join("")}</div>` : "";
+  return `<div class="tr-list">${items || '<div class="empty">暂无事件</div>'}</div>${metaHtml}`;
+}
+
+function renderTurn(turn) {
+  const text = escapeHtml(turn.text || "");
+  if (turn.role === "reasoning") {
+    return `<details class="tr-reasoning"><summary>思考过程</summary><div class="tr-r-body">${text}</div></details>`;
+  }
+  if (turn.role === "tool") {
+    const code = turn.exit_code;
+    const badge = code == null ? "" : `<span class="tr-code ${code === 0 ? "ok" : "bad"}">exit ${code}</span>`;
+    return `<div class="tr-tool">${badge}<pre>${text}</pre></div>`;
+  }
+  return `<div class="tr-assistant">${text}</div>`;
 }
 
 function closePanel() { document.getElementById("panel").classList.remove("open"); }
