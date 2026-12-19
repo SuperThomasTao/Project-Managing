@@ -29,10 +29,12 @@ import argparse
 import contextlib
 import datetime as dt
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -908,6 +910,193 @@ class HttpApiAdapter(BaseAdapter):
         return False, "；".join(errors) if errors else "API 兜底链为空或全部被禁用。"
 
 
+class DshAdapter(BaseAdapter):
+    """DSH 直连文本执行器：用 Anthropic Messages 协议调用本机 DSH/Ark 直连桥。
+
+    环境变量：
+    - HARNESS_DSH_BRIDGE：桥地址，默认 http://127.0.0.1:8788
+    - HARNESS_DSH_MODEL：模型名，默认 deepseek-v4-1-flash-261214
+    - HARNESS_DSH_TIMEOUT：HTTP 超时秒数，默认 600（与桥上游超时一致）
+    - HARNESS_DSH_MAX_TOKENS：最大输出 token 数，默认 32768
+    - HARNESS_DSH_THINKING：thinking 开关，enabled（默认）或 disabled
+
+    这是 text-only 执行器：没有工具循环，也没有自主文件读写能力，只把模型返回的
+    text 块写入任务声明的「交付物：<相对路径>」。需要工具、命令执行或多文件修改的
+    任务仍应走 codex。
+    """
+
+    name = "dsh"
+    last_usage: Optional[dict] = None
+    last_api: Optional[str] = None
+
+    def run(self, task_id: str, task_block: str, spec_text: str, paths: Paths, feedback: str = "") -> Tuple[bool, str]:
+        self.last_usage = None
+        self.last_api = None
+        deliverable = parse_task_field(task_block, "交付物")
+        if not deliverable:
+            raise HarnessError(
+                "dsh 适配器需要在任务里声明「交付物：<相对路径>」；"
+                "文本型执行器不会自己写文件，由本适配器按该路径落盘。"
+            )
+        target = (paths.root / deliverable).resolve()
+        try:
+            target.relative_to(paths.root)
+        except ValueError:
+            raise HarnessError(f"交付物路径越出项目根目录：{deliverable}")
+        target_resolved = target.resolve()
+        if target_resolved == paths.root or target_resolved.is_dir():
+            raise HarnessError(f"交付物必须是项目内的文件路径（不能是目录/根目录）：{target_resolved}")
+
+        bridge = (os.environ.get("HARNESS_DSH_BRIDGE") or "http://127.0.0.1:8788").strip().rstrip("/")
+        model = (os.environ.get("HARNESS_DSH_MODEL") or "deepseek-v4-1-flash-261214").strip()
+        try:
+            timeout_s = int(os.environ.get("HARNESS_DSH_TIMEOUT") or "600")
+            max_tokens = int(os.environ.get("HARNESS_DSH_MAX_TOKENS") or "32768")
+        except ValueError as exc:
+            raise HarnessError(f"DSH 环境变量中的数字配置无效：{exc}")
+        if timeout_s <= 0 or max_tokens <= 0:
+            raise HarnessError("HARNESS_DSH_TIMEOUT 与 HARNESS_DSH_MAX_TOKENS 必须是正整数。")
+        thinking = (os.environ.get("HARNESS_DSH_THINKING") or "enabled").strip().lower()
+        if thinking not in ("enabled", "disabled"):
+            raise HarnessError("HARNESS_DSH_THINKING 只能是 enabled 或 disabled。")
+
+        system = "你是执行AI（worker）。严格只输出任务要求的最终内容，不寒暄、不解释、不使用代码块包裹整体。"
+        spec_shards = shard(spec_text, LIMIT_SPEC, "SPEC 节选")
+        user_parts = [
+            f"【当前任务 {task_id}】\n{task_block}",
+            f"【SPEC 约束（节选）】\n{spec_shards[0] if spec_shards else '（无）'}",
+            f"请直接输出要写入 `{deliverable}` 的完整文件内容。",
+        ]
+        extras = build_handoff_extras(task_block, paths, feedback)
+        if extras:
+            user_parts.append(extras[0])
+        user_parts.extend(spec_shards[1:])
+        user_parts.extend(extras[1:])
+
+        fmt = (parse_task_field(task_block, "输出格式") or "").strip().lower()
+        if fmt == "json":
+            user_parts.append("【输出格式约束】只输出一个合法 JSON 对象，不要输出任何解释或其他文字。")
+        elif fmt == "text":
+            user_parts.append("【输出格式约束】输出纯文本，不要使用 Markdown 代码块包裹。")
+
+        endpoint = bridge + "/v1/messages"
+        payload = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "thinking": {"type": thinking},
+            "system": system,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "\n\n".join(part for part in user_parts if part)}
+                    ],
+                }
+            ],
+        }
+        print(f"[dsh] POST {endpoint} model={model} thinking={thinking}（timeout {timeout_s}s）")
+
+        raw = ""
+        for attempt in range(2):
+            try:
+                request = urllib.request.Request(
+                    endpoint,
+                    data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(request, timeout=timeout_s) as resp:
+                    raw = resp.read().decode("utf-8", "replace")
+                break
+            except urllib.error.HTTPError as exc:
+                body = exc.read().decode("utf-8", "replace")[:400]
+                if exc.code == 429:
+                    if attempt == 0:
+                        retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                        try:
+                            delay_s = int(str(retry_after).strip())
+                        except (TypeError, ValueError):
+                            delay_s = 10
+                        if delay_s <= 0:
+                            delay_s = 10
+                        delay_s = min(delay_s, 60)
+                        print(f"[dsh] 收到 HTTP 429，按 Retry-After 等待 {delay_s} 秒后重试 1 次")
+                        time.sleep(delay_s)
+                        continue
+                    return False, f"DSH HTTP 429：429 已重试一次仍失败；响应：{body}"
+                return False, f"DSH HTTP {exc.code}：{body}"
+            except (socket.timeout, TimeoutError):
+                return False, f"DSH 请求超时（{timeout_s}s），桥或上游未在时限内响应"
+            except (ConnectionRefusedError, urllib.error.URLError) as exc:
+                reason = getattr(exc, "reason", exc)
+                if (
+                    isinstance(exc, (socket.timeout, TimeoutError))
+                    or isinstance(reason, (socket.timeout, TimeoutError))
+                    or "timed out" in str(reason).lower()
+                ):
+                    return False, f"DSH 请求超时（{timeout_s}s），桥或上游未在时限内响应"
+                if (
+                    isinstance(exc, ConnectionRefusedError)
+                    or isinstance(reason, ConnectionRefusedError)
+                    or "refused" in str(reason).lower()
+                ):
+                    return (
+                        False,
+                        f"直连桥未启动：{endpoint}。先运行 python \"Super Agent/dsh/ark_bridge.py\""
+                        f"（或 start-bridge.bat）再试。原始错误：{type(exc).__name__} {exc}",
+                    )
+                return False, f"DSH 请求失败：{type(exc).__name__}：{exc}"
+            except ValueError:
+                return False, f"HARNESS_DSH_BRIDGE 地址不合法：{bridge}"
+            except (http.client.HTTPException, http.client.IncompleteRead) as exc:
+                return False, f"DSH 响应读取中断：{type(exc).__name__}"
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return False, f"DSH 响应不是合法 JSON：{raw[:400]}"
+
+        if not isinstance(data, dict):
+            return False, f"DSH 回包顶层不是 JSON 对象：{raw[:400]}"
+
+        self.last_usage = data.get("usage")
+        stop_reason = data.get("stop_reason")
+        if stop_reason == "max_tokens":
+            return False, (
+                f"DSH 回包被 max_tokens 截断（stop_reason=max_tokens）。"
+                f"请调高 HARNESS_DSH_MAX_TOKENS（当前 {max_tokens}）或降低思考档位后重试。"
+            )
+
+        content = data.get("content")
+        text_parts = []
+        if isinstance(content, str):
+            text_parts.append(content)
+        elif isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    piece = block.get("text")
+                    if piece:
+                        text_parts.append(str(piece))
+        text = "".join(text_parts).strip()
+        text = HttpApiAdapter._strip_fence(text)
+        if not text:
+            preview = json.dumps(data, ensure_ascii=False)[:400]
+            return False, f"DSH 回包 content 为空、无 text 块或剥离围栏后为空，未写入交付物；响应：{preview}"
+
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text + "\n", encoding="utf-8")
+        except OSError as exc:
+            return False, f"写入交付物失败（{type(exc).__name__}）：{exc}"
+
+        usage = self.last_usage
+        self.last_api = f"dsh:{model}"
+        summary = (
+            f"api=dsh model={model} delivery={deliverable} "
+            f"usage={json.dumps(usage, ensure_ascii=False)}\n"
+            f"回执（前 200 字）：{text[:200]}"
+        )
+        return True, summary
+
 class CliAdapter(BaseAdapter):
     name = "cli"
     last_usage: Optional[dict] = None
@@ -1255,7 +1444,23 @@ class CodexAdapter(BaseAdapter):
         return ok, summary
 
 
-ADAPTERS = {"mock": MockAdapter, "api": HttpApiAdapter, "cli": CliAdapter, "codex": CodexAdapter}
+ADAPTER_REGISTRY: dict[str, type] = {}
+
+
+def register_adapter(name: str, cls: type) -> type:
+    """统一登记执行器适配器并原样返回 cls（便于装饰器式复用）。"""
+    ADAPTER_REGISTRY[name] = cls
+    return cls
+
+
+register_adapter("mock", MockAdapter)
+register_adapter("api", HttpApiAdapter)
+register_adapter("cli", CliAdapter)
+register_adapter("codex", CodexAdapter)
+register_adapter("dsh", DshAdapter)
+
+# 别名：既有调度/分流代码继续引用 ADAPTERS，与注册表指向同一个 dict。
+ADAPTERS = ADAPTER_REGISTRY
 
 
 def run_review(review_api: str, task_id: str, task_block: str, spec_text: str, paths: Paths, verify_out: str) -> Tuple[bool, str, Optional[dict], Optional[str]]:
@@ -1817,7 +2022,7 @@ def pending_task_ids(tasks_text: str) -> list:
 def main() -> int:
     ap = argparse.ArgumentParser(description="跨项目全局 Harness 调度器（Stage 1）")
     ap.add_argument("--task", required=False, help="任务 ID，如 T01")
-    ap.add_argument("--adapter", default=None, choices=["mock", "api", "cli", "codex"], help="执行器后端（缺省读 .env 的 WORKER_BACKEND，否则 mock）")
+    ap.add_argument("--adapter", default=None, choices=["mock", "api", "cli", "codex", "dsh"], help="执行器后端（缺省读 .env 的 WORKER_BACKEND，否则 mock）。任务字段「执行器：dsh」优先于 --api，覆盖需显式 --adapter")
     ap.add_argument("--lane", default=None, help="codex 执行器的 lane（凭据/并发槽名，映射到 $CODEX_HOME/<lane>.config.toml）")
     ap.add_argument("--parallel", type=int, default=0, metavar="N", help="批量并行派工：同时跑 N 条待派任务（失败即停，不再领取新任务）")
     ap.add_argument("--api", default=None, help="执行本任务的 API 名称/别名（覆盖任务字段「执行器」与默认 API）")
@@ -1845,6 +2050,13 @@ def main() -> int:
             return 1
         plan_adapter = (args.adapter or "").strip()
         plan_route = (os.environ.get("HARNESS_ROUTE") or "auto").strip().lower()
+        if not plan_adapter and args.task and paths.tasks.exists():
+            try:
+                plan_task_block = find_task_block(read_text(paths.tasks), args.task)
+                if (parse_task_field(plan_task_block, "执行器") or "").strip() == "dsh":
+                    plan_adapter = "dsh"
+            except HarnessError:
+                plan_adapter = None
         if not plan_adapter and plan_route != "off":
             if args.task and paths.tasks.exists():
                 try:
@@ -1854,7 +2066,7 @@ def main() -> int:
         if not plan_adapter:
             plan_adapter = (os.environ.get("WORKER_BACKEND") or "mock").strip()
         if plan_adapter not in ADAPTERS:
-            print(f"[错误] 未知适配器：{plan_adapter}（可选 mock/api/cli/codex）")
+            print(f"[错误] 未知适配器：{plan_adapter}（可选 {'/'.join(sorted(ADAPTER_REGISTRY))}）")
             return 1
         return print_plan(paths, args.task, plan_adapter, args.api)
     for f in (paths.spec, paths.tasks, paths.progress):
@@ -1893,6 +2105,8 @@ def main() -> int:
     route_switch = (os.environ.get("HARNESS_ROUTE") or "auto").strip().lower()
     if args.adapter:
         adapter_name, routed_by = args.adapter, "cli"
+    elif (parse_task_field(task_block, "执行器") or "").strip() == "dsh":
+        adapter_name, routed_by = "dsh", "task-field"
     elif route_switch != "off":
         auto_name, routed_by = route_adapter(task_block)
         adapter_name = (auto_name or "").strip() or (env_backend or "mock")
@@ -1901,121 +2115,165 @@ def main() -> int:
         adapter_name, routed_by = (env_backend or "mock"), "env"
     print(f"[route] 执行器={adapter_name}（来源：{routed_by}）")
     if adapter_name not in ADAPTERS:
-        print(f"[错误] 未知适配器：{adapter_name}（可选 mock/api/cli/codex）")
+        print(f"[错误] 未知适配器：{adapter_name}（可选 {'/'.join(sorted(ADAPTER_REGISTRY))}）")
         return 1
     adapter_cls = ADAPTERS[adapter_name]
     adapter = adapter_cls(args.api)
 
-    last_output = ""
-    ok = False
-    t_start = time.time()
-    attempts_used = 0
-    verify_rc_last = None
-    feedback = ""
-    for attempt in range(1, MAX_RETRY + 1):
-        attempts_used = attempt
-        print(f"[run] 适配器：{adapter.name} | 模式：{mode} | 第 {attempt}/{MAX_RETRY} 次尝试")
-        try:
-            adapter_ok, summary = adapter.run(task_id, task_block, spec_text, run_paths, feedback)
-        except HarnessError as exc:
-            print(f"[错误] {exc}")
-            return 1
-        print(f"[执行器返回] {summary}")
-        last_output = summary
-
-        if not adapter_ok:
-            feedback = f"上一次执行失败：{summary}"
-            print(f"[run] 第 {attempt} 次执行器返回失败")
-            continue
-
-        if not verify_cmd:
-            feedback = "任务未声明验收命令，无法通过门禁；请检查 TASKS.md。"
-            print("[verify] 任务未声明验收命令，按失败处理（门禁要求每条任务必须有验收）")
-            continue
-
-        rc, out = run_verify(verify_cmd, run_paths.root)
-        verify_rc_last = rc
-        last_output += "\n[校验输出]\n" + out
-        if rc != 0:
-            deadline_fb = out.strip()
-            feedback = (
-                f"验收命令 `{verify_cmd}` 退出码 {rc}，输出如下；请针对报错修复，直到验收通过：\n{deadline_fb}"
-            )
-            print(f"[verify] 第 {attempt} 次校验未通过，退出码 {rc}（失败输出将回灌给下一次尝试）")
-            continue
-
-        if review_target:
-            print(f"[review] 验收通过，交给评审AI「{review_target}」复审（执行者与评审者相互独立）")
-            r_ok, r_verdict, r_usage, r_api = run_review(review_target, task_id, task_block, spec_text, run_paths, out)
-            review_info = {"api": r_api or review_target, "verdict": r_verdict, "usage": r_usage}
-            last_output += f"\n[评审 {review_info['api']}] {r_verdict}"
-            print(f"[review] 评审裁决（{review_info['api']}）：{r_verdict}")
-            if r_ok:
-                ok = True
-                break
-            feedback = f"评审AI「{review_info['api']}」未通过：{r_verdict}。请按评审意见修复交付物后重新交付。"
-            print("[review] 评审未通过，原因将回灌给执行AI 重跑")
-            continue
-
-        ok = True
-        break
-
-    iso_info = None
-    fail_note = ""
-    if iso is not None:
-        iso_info = finalize_isolation(iso, task_block, task_id, ok)
-        if ok and not iso_info.get("merged"):
-            ok = False
-            fail_note = f"隔离区验收通过但自动合并失败（{iso_info.get('note', '原因见日志')}），分支 {iso_info['branch']} 已保留"
-            print("[isolate] 未能合并回主分支，任务按未完成处理（不勾选 [x]）")
-
-    if ok:
-        tick_task(paths, task_id)
-        append_progress(paths, task_id, True, files_str or "", last_output, "调度器自动勾选 [x]")
-        status = "pass"
-    else:
-        append_progress(paths, task_id, False, files_str or "", last_output, fail_note or f"连续 {MAX_RETRY} 次未通过（验收/评审），等待思考AI 处理")
-        status = "fail"
-
     runs_dir = HARNESS_ROOT / "runs" / paths.root.name
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    record_path = runs_dir / f"{task_id}_{stamp()}.json"
-    record_path.write_text(
-        json.dumps(
-            {
-                "task": task_id,
-                "adapter": adapter.name,
-                "mode": mode,
-                "api": getattr(adapter, "last_api", None),
-                "executor": getattr(adapter, "last_api", None) or adapter.name,
-                "reviewer": (review_info or {}).get("api"),
-                "review": review_info,
-                "isolation": iso_info,
-                "project": str(paths.root),
-                "status": status,
-                "usage": getattr(adapter, "last_usage", None),
-                "lane": getattr(adapter, "last_lane", None),
-                "attempts": attempts_used,
-                "duration_ms": int((time.time() - t_start) * 1000),
-                "verify_cmd": verify_cmd,
-                "verify_rc": verify_rc_last,
-                "events_path": getattr(adapter, "last_events_path", None),
-                "artifacts": collect_artifacts(run_paths, files_str),
-                "error_kind": getattr(adapter, "last_error_kind", None),
-                "backoff_count": getattr(adapter, "last_backoff_count", 0),
-                "warmup_requests": getattr(adapter, "last_warmup_requests", 0),
-                "warmup_tokens": getattr(adapter, "last_warmup_tokens", 0),
-                "routed_by": routed_by,
-                "finished_at": now_str(),
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+    running_path = runs_dir / f"{task_id}_{stamp()}_running.json"
+    running_tmp_path = running_path.with_name(running_path.name + ".tmp")
+    try:
+        runs_dir.mkdir(parents=True, exist_ok=True)
+        running_record = {
+            "task": task_id,
+            "adapter": adapter.name,
+            "mode": mode,
+            "project": str(paths.root),
+            "status": "running",
+            "started_at": now_str(),
+            "verify_cmd": verify_cmd,
+            "api": None,
+            "executor": adapter.name,
+            "reviewer": None,
+            "review": None,
+            "isolation": None,
+            "usage": None,
+            "lane": None,
+            "attempts": 0,
+            "duration_ms": 0,
+            "verify_rc": None,
+            "events_path": None,
+            "artifacts": None,
+            "error_kind": None,
+            "backoff_count": 0,
+            "warmup_requests": 0,
+            "warmup_tokens": 0,
+            "routed_by": routed_by,
+            "finished_at": None,
+        }
+        running_tmp_path.write_text(
+            json.dumps(running_record, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        os.replace(running_tmp_path, running_path)
+        last_output = ""
+        ok = False
+        t_start = time.time()
+        attempts_used = 0
+        verify_rc_last = None
+        feedback = ""
+        for attempt in range(1, MAX_RETRY + 1):
+            attempts_used = attempt
+            print(f"[run] 适配器：{adapter.name} | 模式：{mode} | 第 {attempt}/{MAX_RETRY} 次尝试")
+            try:
+                adapter_ok, summary = adapter.run(task_id, task_block, spec_text, run_paths, feedback)
+            except HarnessError as exc:
+                print(f"[错误] {exc}")
+                return 1
+            print(f"[执行器返回] {summary}")
+            last_output = summary
 
-    print(f"[完成] 任务 {task_id} {'通过' if ok else '失败'}，记录已写入 {record_path}")
-    return 0 if ok else 1
+            if not adapter_ok:
+                feedback = f"上一次执行失败：{summary}"
+                print(f"[run] 第 {attempt} 次执行器返回失败")
+                continue
+
+            if not verify_cmd:
+                feedback = "任务未声明验收命令，无法通过门禁；请检查 TASKS.md。"
+                print("[verify] 任务未声明验收命令，按失败处理（门禁要求每条任务必须有验收）")
+                continue
+
+            rc, out = run_verify(verify_cmd, run_paths.root)
+            verify_rc_last = rc
+            last_output += "\n[校验输出]\n" + out
+            if rc != 0:
+                deadline_fb = out.strip()
+                feedback = (
+                    f"验收命令 `{verify_cmd}` 退出码 {rc}，输出如下；请针对报错修复，直到验收通过：\n{deadline_fb}"
+                )
+                print(f"[verify] 第 {attempt} 次校验未通过，退出码 {rc}（失败输出将回灌给下一次尝试）")
+                continue
+
+            if review_target:
+                print(f"[review] 验收通过，交给评审AI「{review_target}」复审（执行者与评审者相互独立）")
+                r_ok, r_verdict, r_usage, r_api = run_review(review_target, task_id, task_block, spec_text, run_paths, out)
+                review_info = {"api": r_api or review_target, "verdict": r_verdict, "usage": r_usage}
+                last_output += f"\n[评审 {review_info['api']}] {r_verdict}"
+                print(f"[review] 评审裁决（{review_info['api']}）：{r_verdict}")
+                if r_ok:
+                    ok = True
+                    break
+                feedback = f"评审AI「{review_info['api']}」未通过：{r_verdict}。请按评审意见修复交付物后重新交付。"
+                print("[review] 评审未通过，原因将回灌给执行AI 重跑")
+                continue
+
+            ok = True
+            break
+
+        iso_info = None
+        fail_note = ""
+        if iso is not None:
+            iso_info = finalize_isolation(iso, task_block, task_id, ok)
+            if ok and not iso_info.get("merged"):
+                ok = False
+                fail_note = f"隔离区验收通过但自动合并失败（{iso_info.get('note', '原因见日志')}），分支 {iso_info['branch']} 已保留"
+                print("[isolate] 未能合并回主分支，任务按未完成处理（不勾选 [x]）")
+
+        if ok:
+            tick_task(paths, task_id)
+            append_progress(paths, task_id, True, files_str or "", last_output, "调度器自动勾选 [x]")
+            status = "pass"
+        else:
+            append_progress(paths, task_id, False, files_str or "", last_output, fail_note or f"连续 {MAX_RETRY} 次未通过（验收/评审），等待思考AI 处理")
+            status = "fail"
+
+        record_path = runs_dir / f"{task_id}_{stamp()}.json"
+        record_path.write_text(
+            json.dumps(
+                {
+                    "task": task_id,
+                    "adapter": adapter.name,
+                    "mode": mode,
+                    "api": getattr(adapter, "last_api", None),
+                    "executor": getattr(adapter, "last_api", None) or adapter.name,
+                    "reviewer": (review_info or {}).get("api"),
+                    "review": review_info,
+                    "isolation": iso_info,
+                    "project": str(paths.root),
+                    "status": status,
+                    "usage": getattr(adapter, "last_usage", None),
+                    "lane": getattr(adapter, "last_lane", None),
+                    "attempts": attempts_used,
+                    "duration_ms": int((time.time() - t_start) * 1000),
+                    "verify_cmd": verify_cmd,
+                    "verify_rc": verify_rc_last,
+                    "events_path": getattr(adapter, "last_events_path", None),
+                    "artifacts": collect_artifacts(run_paths, files_str),
+                    "error_kind": getattr(adapter, "last_error_kind", None),
+                    "backoff_count": getattr(adapter, "last_backoff_count", 0),
+                    "warmup_requests": getattr(adapter, "last_warmup_requests", 0),
+                    "warmup_tokens": getattr(adapter, "last_warmup_tokens", 0),
+                    "routed_by": routed_by,
+                    "finished_at": now_str(),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+        print(f"[完成] 任务 {task_id} {'通过' if ok else '失败'}，记录已写入 {record_path}")
+        return 0 if ok else 1
+    finally:
+        try:
+            running_path.unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            running_tmp_path.unlink()
+        except FileNotFoundError:
+            pass
 
 
 if __name__ == "__main__":
