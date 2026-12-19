@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -131,6 +132,40 @@ class FileStore:
             t["acceptance"] = t["fields"].get("验收") or t["fields"].get("验收命令")
             t["target_files"] = t["fields"].get("目标文件")
         return tasks
+
+    # ---- git diff（D2）----
+    def git_diff(self, project_path: Path, rel: str, limit: int = 20000) -> dict:
+        """返回某文件相对 HEAD 的 unified diff。未跟踪文件按"整份新增"呈现。"""
+        root = project_path.resolve()
+        p = (root / rel).resolve()
+        try:
+            relposix = p.relative_to(root).as_posix()
+        except ValueError:
+            return {"path": rel, "kind": "invalid", "diff": "路径越界，已拒绝"}
+        if not p.is_file():
+            return {"path": rel, "kind": "missing", "diff": "文件不存在"}
+
+        def run(args: list) -> tuple:
+            try:
+                r = subprocess.run(["git", "-C", str(root), *args],
+                                   capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace")
+                return r.returncode, (r.stdout or "") + (r.stderr or "")
+            except FileNotFoundError:
+                return 127, "未找到 git 命令"
+
+        rc, out = run(["diff", "HEAD", "--", relposix])
+        if rc == 0 and out.strip():
+            return {"path": relposix, "kind": "diff", "diff": out[:limit]}
+        if rc not in (0, 1):
+            return {"path": relposix, "kind": "error", "diff": out[:limit]}
+
+        rc2, _ = run(["ls-files", "--error-unmatch", "--", relposix])
+        content = _read(p, limit)
+        if rc2 != 0:
+            body = "\n".join("+" + line for line in content.splitlines())
+            return {"path": relposix, "kind": "new", "diff": f"--- /dev/null\n+++ b/{relposix}\n{body}"}
+        return {"path": relposix, "kind": "same", "diff": "与 HEAD 一致，无改动"}
 
     # ---- 交付物 ----
     def read_text_file(self, project_path: Path, rel: str, limit: int = 4000) -> str:

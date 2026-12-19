@@ -167,6 +167,16 @@ class Handler(BaseHTTPRequestHandler):
                 r.pop("_mtime", None)
             self._json({"generated_at": now_iso(), "runs": runs})
             return
+        if path == "/api/diff":
+            q = parse_qs(parsed.query)
+            alias = (q.get("project") or [""])[0]
+            rel = (q.get("path") or [""])[0]
+            proj = STORE.project_paths().get(alias)
+            if not proj or not rel:
+                self._json({"error": "project 或 path 缺失/未知"}, 400)
+                return
+            self._json(STORE.git_diff(proj, rel))
+            return
         if path == "/api/events":
             self._sse(parsed)
             return
