@@ -90,7 +90,7 @@
 <div class="wrap">
   <header>
     <div>
-      <p class="kicker">Super Agent · 2026-12-18</p>
+      <p class="kicker">Super Agent · 更新 2026-12-19 06:05</p>
       <h1>收官进度</h1>
       <p class="sub">按需求优先级统计：28 条需求，分 P0 / P1 / P2 三档，另有 6 条贯穿性非功能约束。</p>
     </div>
@@ -98,14 +98,14 @@
       <svg width="132" height="132" viewBox="0 0 132 132">
         <circle cx="66" cy="66" r="56" fill="none" stroke="#23262f" stroke-width="11"/>
         <circle cx="66" cy="66" r="56" fill="none" stroke="url(#g)" stroke-width="11" stroke-linecap="round"
-                stroke-dasharray="351.9" stroke-dashoffset="63"/>
+                stroke-dasharray="351.9" stroke-dashoffset="0"/>
         <defs>
           <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#6ee7b7"/>
           </linearGradient>
         </defs>
       </svg>
-      <div class="val"><b>82%</b><span>P0 就绪</span></div>
+      <div class="val"><b>100%</b><span>P0 就绪</span></div>
     </div>
   </header>
 
@@ -113,6 +113,7 @@
     <span><i style="background:var(--done)"></i>已完成</span>
     <span><i style="background:var(--part)"></i>部分完成</span>
     <span><i style="background:var(--todo)"></i>未开始</span>
+    <span style="margin-left:auto">全局加权：完成 22 / 部分 3 / 未做 3 = 84%</span>
   </div>
 
   <div class="grid" id="grid"></div>
@@ -127,23 +128,33 @@
       <span class="chip done">F5 协议不改</span>
       <span class="chip done">F6 成本可观测</span>
     </div>
-    <span class="chip" style="margin-left:auto">注：lane 的 auth.json 为明文落盘，F3 未覆盖磁盘加密</span>
+    <span class="chip" style="margin-left:auto">注：lane 的 auth.json 与 DSH 凭据为明文落盘，F3 未覆盖磁盘加密</span>
+  </div>
+
+  <div class="band">
+    <h3>DSH 通道（2026-12-19 实测）</h3>
+    <div class="chips">
+      <span class="chip done">协议桥跑通：非流式 / 流式 / 工具调用</span>
+      <span class="chip done">直连桥 1s / 10 token</span>
+      <span class="chip done">深度思考默认 max 并透传 thinking 块</span>
+      <span class="chip">UI 驱动通道 155–185s、单轮 4.4 万 token，不进调度</span>
+    </div>
   </div>
 
   <section class="close">
-    <h2>离 P0 收官还有 3 项</h2>
+    <h2>P0 已收官 · 剩余属 P1/P2</h2>
     <div class="steps">
-
-      <div class="step"><div class="idx">01 · A3</div><div class="name">按需爬坡预热</div><div class="why">把人工 ark-warmup 收进调度，超阈值才触发阶梯预热。</div><div class="est">约 1 天</div></div>
-      <div class="step"><div class="idx">02 · B3</div><div class="name">真双 lane 并行实跑</div><div class="why">目前只验过 mock 与单 lane 真跑，并行路径无证据。</div><div class="est">约 0.5 天</div></div>
-      <div class="step"><div class="idx">03 · D2</div><div class="name">看板 diff 预览</div><div class="why">交付物只有文本预览，没有 git diff 视图。</div><div class="est">约 0.5 天</div></div>
+      <div class="step"><div class="idx">01 · D5</div><div class="name">对话回放</div><div class="why">事件文件已落盘，缺回放映射与接口。</div><div class="est">P1 · 约 1 天</div></div>
+      <div class="step"><div class="idx">02 · C2</div><div class="name">直连桥 provider</div><div class="why">DSH 桥已跑通，只接直连桥，不接 UI 驱动通道。</div><div class="est">P2 · 约 0.5 天</div></div>
+      <div class="step"><div class="idx">03 · E4</div><div class="name">远端手操通道</div><div class="why">按 I-007 有意延后，默认不对外开放。</div><div class="est">P2 · 约 1 天</div></div>
+      <div class="step"><div class="idx">04 · E2</div><div class="name">存储第二种实现</div><div class="why">接口已就位，仅 FileStore 一种落地。</div><div class="est">P1 · 约 0.5 天</div></div>
     </div>
   </section>
 
   <footer>
-    <span>数据源：需求文档.md（28 条）· PMO/契约与验收.md · PMO/STATUS.md</span>
+    <span>数据源：需求文档.md（28 条）· PMO/契约与验收.md · PMO/STATUS.md · PMO/LOG.md</span>
     <span>加权口径：完成 = 1，部分 = 0.5</span>
-    <span>P0 加权 9 / 11 = 82%</span>
+    <span>P0 加权 11 / 11 = 100%</span>
   </footer>
 </div>
 
@@ -153,11 +164,11 @@ const DATA = [
     id: "P0", title: "P0", note: "本期必做", cls: "p0",
     items: [
       ["A1", "配额维度实测", "done"], ["A2", "预热并发边界", "done"],
-      ["A3", "按需爬坡预热", "todo"], ["A4", "令牌桶与 lane 排队", "done"],
+      ["A3", "按需爬坡预热", "done"], ["A4", "令牌桶与 lane 排队", "done"],
       ["A5", "429 自动退避重试", "done"], ["A6", "分流策略落地", "done"],
       ["B1", "CodexAdapter", "done"], ["B2", "多 lane 配置生成", "done"],
-      ["B3", "并行派工", "part"], ["D1", "Hub 后端", "done"],
-      ["D2", "看板前端", "part"]
+      ["B3", "并行派工", "done"], ["D1", "Hub 后端", "done"],
+      ["D2", "看板前端（含 git diff）", "done"]
     ]
   },
   {
@@ -172,7 +183,7 @@ const DATA = [
   {
     id: "P2", title: "P2", note: "可顺延", cls: "p2",
     items: [
-      ["C2", "DshAdapter", "part"], ["D4", "语音播报", "part"], ["E4", "远端手操通道", "todo"]
+      ["C2", "直连桥 provider", "todo"], ["D4", "语音播报", "part"], ["E4", "远端手操通道", "todo"]
     ]
   }
 ];
