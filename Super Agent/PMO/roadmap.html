@@ -3,107 +3,101 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Super Agent · 收官进度</title>
+<title>Super Agent · 优先级进度</title>
 <style>
   :root {
     --bg: #0e0f13; --panel: #15171d; --panel-2: #1b1e26; --line: #262a35;
     --ink: #e8e6f0; --muted: #8a8fa4; --dim: #5d6376;
     --done: #6ee7b7; --part: #fbbf24; --todo: #4b5563;
     --p0: #a78bfa; --p1: #60a5fa; --p2: #94a3b8;
-    --radius: 14px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); }
   body {
     font: 15px/1.6 "Inter", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
     background-image:
-      radial-gradient(900px 500px at 12% -8%, rgba(167,139,250,.14), transparent 65%),
-      radial-gradient(700px 420px at 92% 4%, rgba(96,165,250,.10), transparent 60%);
+      radial-gradient(900px 500px at 12% -8%, rgba(167,139,250,.13), transparent 65%),
+      radial-gradient(700px 420px at 92% 4%, rgba(96,165,250,.09), transparent 60%);
     background-repeat: no-repeat;
     -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 48px 28px 64px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 46px 26px 60px; }
 
-  header { display: flex; align-items: center; gap: 28px; padding-bottom: 34px; }
+  header { display: flex; align-items: center; gap: 26px; padding-bottom: 30px; }
   .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; }
-  h1 { font-size: 30px; margin: 0 0 8px; letter-spacing: -.02em; font-weight: 650; }
-  .sub { margin: 0; color: var(--muted); font-size: 14px; max-width: 46ch; }
-  .ring { margin-left: auto; flex: 0 0 auto; display: grid; place-items: center; position: relative; }
+  h1 { font-size: 29px; margin: 0 0 8px; letter-spacing: -.02em; font-weight: 650; }
+  .sub { margin: 0; color: var(--muted); font-size: 14px; max-width: 48ch; }
+  .ring { margin-left: auto; display: grid; place-items: center; position: relative; flex: 0 0 auto; }
   .ring svg { transform: rotate(-90deg); }
   .ring .val { position: absolute; text-align: center; }
-  .ring .val b { display: block; font-size: 27px; letter-spacing: -.03em; }
+  .ring .val b { display: block; font-size: 26px; letter-spacing: -.03em; }
   .ring .val span { font-size: 10px; color: var(--dim); letter-spacing: .16em; }
 
-  .legend { display: flex; gap: 18px; font-size: 12px; color: var(--muted); margin: 0 0 22px; flex-wrap: wrap; }
-  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; vertical-align: 0; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 0 0 24px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; }
 
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .card {
-    background: linear-gradient(180deg, var(--panel-2), var(--panel));
-    border: 1px solid var(--line); border-radius: var(--radius); padding: 20px;
-    display: flex; flex-direction: column; gap: 14px; position: relative; overflow: hidden;
-  }
-  .card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--accent); opacity: .8; }
-  .card.p0 { --accent: var(--p0); } .card.p1 { --accent: var(--p1); } .card.p2 { --accent: var(--p2); }
-  .card h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .01em; display: flex; align-items: baseline; gap: 10px; }
-  .card h2 em { font-style: normal; font-size: 11px; color: var(--dim); letter-spacing: .12em; text-transform: uppercase; }
-  .card .nums { display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
-  .card .nums b { color: var(--ink); font-size: 17px; font-weight: 620; letter-spacing: -.02em; }
-  .bar { height: 7px; border-radius: 99px; background: #23262f; display: flex; overflow: hidden; }
-  .bar span { height: 100%; }
-  .bar .d { background: var(--done); } .bar .p { background: var(--part); }
+  section.p { border: 1px solid var(--line); border-radius: 15px; background: linear-gradient(180deg, var(--panel-2), var(--panel));
+               padding: 20px 22px; margin-bottom: 16px; position: relative; overflow: hidden; }
+  section.p::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--accent); opacity: .85; }
+  section.p0 { --accent: var(--p0); } section.p1 { --accent: var(--p1); } section.p2 { --accent: var(--p2); }
 
-  ul.tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-  ul.tasks li { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted); }
-  ul.tasks li b { font-weight: 560; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 34px; }
-  ul.tasks li .t { flex: 1; }
-  ul.tasks li .tag { font-size: 10px; letter-spacing: .06em; padding: 1px 7px; border-radius: 99px; border: 1px solid; }
+  .p-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .p-tag { font-size: 13px; font-weight: 650; letter-spacing: .04em; color: var(--accent); }
+  .p-name { font-size: 13px; color: var(--ink); font-weight: 560; }
+  .p-scope { font-size: 11.5px; color: var(--dim); }
+  .p-nums { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; gap: 14px; align-items: baseline; }
+  .p-nums b { color: var(--ink); font-size: 16px; font-weight: 620; }
+  .p-desc { font-size: 12.5px; color: var(--muted); margin: 4px 0 12px; max-width: 82ch; }
+  .bar { height: 6px; border-radius: 99px; background: #23262f; display: flex; overflow: hidden; margin-bottom: 14px; }
+  .bar span { height: 100%; } .bar .d { background: var(--done); } .bar .p { background: var(--part); }
+
+  .items { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 22px; }
+  .item { display: flex; align-items: baseline; gap: 9px; font-size: 13px; color: var(--muted); }
+  .item b { font-weight: 560; color: var(--ink); min-width: 30px; font-variant-numeric: tabular-nums; }
+  .item .t { flex: 1; }
+  .item .tag { font-size: 10px; padding: 1px 7px; border-radius: 99px; border: 1px solid; white-space: nowrap; }
   .tag.done { color: var(--done); border-color: rgba(110,231,183,.35); background: rgba(110,231,183,.08); }
   .tag.part { color: var(--part); border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.08); }
   .tag.todo { color: var(--dim); border-color: #333846; background: rgba(148,163,184,.06); }
-  li.is-todo .t { color: var(--dim); }
+  .item.is-todo .t { color: var(--dim); }
 
-  .band {
-    margin-top: 18px; border: 1px solid var(--line); border-radius: var(--radius);
-    background: linear-gradient(180deg, var(--panel-2), var(--panel));
-    padding: 18px 20px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-  }
-  .band h3 { margin: 0; font-size: 13px; letter-spacing: .04em; color: var(--muted); font-weight: 560; }
-  .band .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .band { margin-top: 22px; border: 1px solid var(--line); border-radius: 13px;
+          background: linear-gradient(180deg, var(--panel-2), var(--panel));
+          padding: 16px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .band h3 { margin: 0; font-size: 12.5px; color: var(--muted); font-weight: 560; letter-spacing: .04em; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chip { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 3px 11px; }
   .chip.done { color: var(--done); border-color: rgba(110,231,183,.3); }
 
-  .close { margin-top: 26px; }
-  .close h2 { font-size: 17px; margin: 0 0 14px; letter-spacing: -.01em; }
+  .next { margin-top: 26px; }
+  .next h2 { font-size: 16px; margin: 0 0 12px; }
   .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .step .idx { font-size: 10px; color: var(--dim); letter-spacing: .16em; }
-  .step .name { margin: 6px 0 6px; font-size: 13.5px; font-weight: 560; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px; }
+  .step .idx { font-size: 10px; color: var(--dim); letter-spacing: .14em; }
+  .step .nm { margin: 5px 0; font-size: 13px; font-weight: 560; }
   .step .why { font-size: 11.5px; color: var(--muted); }
-  .step .est { margin-top: 10px; font-size: 11px; color: var(--p0); letter-spacing: .04em; }
+  .step .est { margin-top: 9px; font-size: 11px; color: var(--p1); }
 
-  footer { margin-top: 30px; font-size: 11.5px; color: var(--dim); display: flex; gap: 18px; flex-wrap: wrap; }
-  @media (max-width: 880px) { .grid, .steps { grid-template-columns: 1fr; } header { flex-wrap: wrap; } .ring { margin-left: 0; } }
+  footer { margin-top: 28px; font-size: 11.5px; color: var(--dim); display: flex; gap: 18px; flex-wrap: wrap; }
+  @media (max-width: 860px) { .items { grid-template-columns: 1fr; } .steps { grid-template-columns: 1fr; } header { flex-wrap: wrap; } .ring { margin-left: 0; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <p class="kicker">Super Agent · 更新 2026-12-19 06:05</p>
-      <h1>收官进度</h1>
-      <p class="sub">按需求优先级统计：28 条需求，分 P0 / P1 / P2 三档，另有 6 条贯穿性非功能约束。</p>
+      <p class="kicker">Super Agent · PMO 优先级 · 2026-12-19 06:20</p>
+      <h1>三个优先级，分别做什么</h1>
+      <p class="sub">28 条需求按 PMO 口径分三档：P0 本期必做、P1 本期应做、P2 可顺延。P0 已收官。</p>
     </div>
     <div class="ring">
-      <svg width="132" height="132" viewBox="0 0 132 132">
+      <svg width="126" height="126" viewBox="0 0 132 132">
         <circle cx="66" cy="66" r="56" fill="none" stroke="#23262f" stroke-width="11"/>
         <circle cx="66" cy="66" r="56" fill="none" stroke="url(#g)" stroke-width="11" stroke-linecap="round"
                 stroke-dasharray="351.9" stroke-dashoffset="0"/>
-        <defs>
-          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#6ee7b7"/>
-          </linearGradient>
-        </defs>
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#6ee7b7"/>
+        </linearGradient></defs>
       </svg>
       <div class="val"><b>100%</b><span>P0 就绪</span></div>
     </div>
@@ -116,10 +110,10 @@
     <span style="margin-left:auto">全局加权：完成 22 / 部分 3 / 未做 3 = 84%</span>
   </div>
 
-  <div class="grid" id="grid"></div>
+  <div id="sections"></div>
 
   <div class="band">
-    <h3>贯穿性约束 F1–F6</h3>
+    <h3>贯穿约束 F1–F6（不分档，跨全部 P）</h3>
     <div class="chips">
       <span class="chip done">F1 零依赖</span>
       <span class="chip done">F2 Windows 优先</span>
@@ -131,37 +125,30 @@
     <span class="chip" style="margin-left:auto">注：lane 的 auth.json 与 DSH 凭据为明文落盘，F3 未覆盖磁盘加密</span>
   </div>
 
-  <div class="band">
-    <h3>DSH 通道（2026-12-19 实测）</h3>
-    <div class="chips">
-      <span class="chip done">协议桥跑通：非流式 / 流式 / 工具调用</span>
-      <span class="chip done">直连桥 1s / 10 token</span>
-      <span class="chip done">深度思考默认 max 并透传 thinking 块</span>
-      <span class="chip">UI 驱动通道 155–185s、单轮 4.4 万 token，不进调度</span>
-    </div>
-  </div>
-
-  <section class="close">
-    <h2>P0 已收官 · 剩余属 P1/P2</h2>
+  <section class="next">
+    <h2>剩余 6 条（部分 3 + 未做 3）分布</h2>
     <div class="steps">
-      <div class="step"><div class="idx">01 · D5</div><div class="name">对话回放</div><div class="why">事件文件已落盘，缺回放映射与接口。</div><div class="est">P1 · 约 1 天</div></div>
-      <div class="step"><div class="idx">02 · C2</div><div class="name">直连桥 provider</div><div class="why">DSH 桥已跑通，只接直连桥，不接 UI 驱动通道。</div><div class="est">P2 · 约 0.5 天</div></div>
-      <div class="step"><div class="idx">03 · E4</div><div class="name">远端手操通道</div><div class="why">按 I-007 有意延后，默认不对外开放。</div><div class="est">P2 · 约 1 天</div></div>
-      <div class="step"><div class="idx">04 · E2</div><div class="name">存储第二种实现</div><div class="why">接口已就位，仅 FileStore 一种落地。</div><div class="est">P1 · 约 0.5 天</div></div>
+      <div class="step"><div class="idx">P1 · D5</div><div class="nm">对话回放</div><div class="why">events 已落盘，缺 /api/turns 与回放面板。</div><div class="est">后端 0.5d + 前端 0.5d</div></div>
+      <div class="step"><div class="idx">P1 · E2</div><div class="nm">存储第二种实现</div><div class="why">接口就位，仅 FileStore 落地。</div><div class="est">0.5 天</div></div>
+      <div class="step"><div class="idx">P1 · D3</div><div class="nm">桌宠常驻壳</div><div class="why">方案冲突待定（I-010）：Electron+hooks 与 pet.ps1 二选一。</div><div class="est">约 1 天</div></div>
+      <div class="step"><div class="idx">P2 · C2</div><div class="nm">直连桥 provider</div><div class="why">接 ADAPTERS 第四个通道，不碰 UI 驱动。</div><div class="est">0.5 天</div></div>
+      <div class="step"><div class="idx">P2 · D4</div><div class="nm">语音播报</div><div class="why">SAPI 代码就位，未经人耳验收。</div><div class="est">0.5 天</div></div>
+      <div class="step"><div class="idx">P2 · E4</div><div class="nm">远端手操通道</div><div class="why">按 I-007 有意延后，默认不对外。</div><div class="est">约 1 天</div></div>
     </div>
   </section>
 
   <footer>
     <span>数据源：需求文档.md（28 条）· PMO/契约与验收.md · PMO/STATUS.md · PMO/LOG.md</span>
     <span>加权口径：完成 = 1，部分 = 0.5</span>
-    <span>P0 加权 11 / 11 = 100%</span>
   </footer>
 </div>
 
 <script>
 const DATA = [
   {
-    id: "P0", title: "P0", note: "本期必做", cls: "p0",
+    id: "P0", cls: "p0", name: "本期必做",
+    scope: "11 条 · 没有它整条链跑不起来",
+    desc: "容量探到边界（实测 1/2/3/4 lane 全部成功，默认并行 3）、Codex 执行器闭环、令牌桶与 429 退避、分流规则、自建 Hub 看板与 diff 预览、真双 lane 并行派工。验收口径：真实任务经 codex 跑通并自动验收，双 lane 各占独立 worktree 并行，看板可查交付物与 diff。",
     items: [
       ["A1", "配额维度实测", "done"], ["A2", "预热并发边界", "done"],
       ["A3", "按需爬坡预热", "done"], ["A4", "令牌桶与 lane 排队", "done"],
@@ -172,7 +159,9 @@ const DATA = [
     ]
   },
   {
-    id: "P1", title: "P1", note: "本期应做", cls: "p1",
+    id: "P1", cls: "p1", name: "本期应做",
+    scope: "8 条 · 决定好不好用，不阻塞 P0 收官",
+    desc: "结构化回执与成本审计、DSH 可行性验证（已跑通：桥 + CLI 实测）、桌宠常驻壳、对话查看与回放、契约冻结、存储抽象、鉴权与绑定、一键打包安装。缺这些系统能跑，但日常用起来别扭或不可迁移。",
     items: [
       ["B4", "结构化回执与成本审计", "done"], ["C1", "DSH 可行性验证", "done"],
       ["D3", "桌宠常驻壳", "part"], ["D5", "对话查看与回放", "todo"],
@@ -181,15 +170,16 @@ const DATA = [
     ]
   },
   {
-    id: "P2", title: "P2", note: "可顺延", cls: "p2",
+    id: "P2", cls: "p2", name: "可顺延",
+    scope: "3 条 · 有替代方案或风险外溢",
+    desc: "直连桥 provider（DSH 已能直连方舟，接进调度只是省一次手工切换）、语音播报（看板已能看，语音属增强）、远端手操通道（对外暴露面，按 I-007 有意延后）。三条都不影响本地闭环。",
     items: [
       ["C2", "直连桥 provider", "todo"], ["D4", "语音播报", "part"], ["E4", "远端手操通道", "todo"]
     ]
   }
 ];
-
 const LABEL = { done: "已完成", part: "部分", todo: "未开始" };
-const grid = document.getElementById("grid");
+const host = document.getElementById("sections");
 
 for (const g of DATA) {
   const total = g.items.length;
@@ -197,30 +187,29 @@ for (const g of DATA) {
   const part = g.items.filter(i => i[2] === "part").length;
   const todo = total - done - part;
   const pct = Math.round(((done + part * 0.5) / total) * 100);
-
-  const card = document.createElement("div");
-  card.className = "card " + g.cls;
-  card.innerHTML = `
-    <h2>${g.title} <em>${g.note}</em></h2>
-    <div class="nums">
-      <span>共 <b>${total}</b></span>
-      <span>已完成 <b>${done}</b></span>
-      <span>部分 <b>${part}</b></span>
-      <span>剩余 <b>${todo}</b></span>
-      <span style="margin-left:auto">${pct}%</span>
+  const sec = document.createElement("section");
+  sec.className = "p " + g.cls;
+  sec.innerHTML = `
+    <div class="p-head">
+      <span class="p-tag">${g.id}</span>
+      <span class="p-name">${g.name}</span>
+      <span class="p-scope">${g.scope}</span>
+      <span class="p-nums">
+        <span>完成 <b>${done}</b></span>
+        <span>部分 <b>${part}</b></span>
+        <span>未做 <b>${todo}</b></span>
+        <span>${pct}%</span>
+      </span>
     </div>
-    <div class="bar">
-      <span class="d" style="width:${(done / total) * 100}%"></span>
-      <span class="p" style="width:${(part / total) * 100}%"></span>
-    </div>
-    <ul class="tasks">
+    <div class="p-desc">${g.desc}</div>
+    <div class="bar"><span class="d" style="width:${(done / total) * 100}%"></span><span class="p" style="width:${(part / total) * 100}%"></span></div>
+    <div class="items">
       ${g.items.map(([id, name, st]) => `
-        <li class="${st === "todo" ? "is-todo" : ""}">
-          <b>${id}</b><span class="t">${name}</span>
-          <span class="tag ${st}">${LABEL[st]}</span>
-        </li>`).join("")}
-    </ul>`;
-  grid.appendChild(card);
+        <div class="item ${st === "todo" ? "is-todo" : ""}">
+          <b>${id}</b><span class="t">${name}</span><span class="tag ${st}">${LABEL[st]}</span>
+        </div>`).join("")}
+    </div>`;
+  host.appendChild(sec);
 }
 </script>
 </body>
