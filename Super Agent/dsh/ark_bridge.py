@@ -88,6 +88,40 @@ def text_of(content) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def content_to_openai(content):
+    """把 Anthropic 的 content（str 或 block 数组）转成 OpenAI 的 content。
+
+    纯文字返回字符串；含 image 块时返回 [text?, image_url...] 数组。
+    之前的实现只取 text 块，导致工具结果（read_image / CUA 截屏）里的图片
+    被静默丢掉，模型只看到一行文件信息。
+    """
+    if isinstance(content, str):
+        return content
+    pieces, images = [], []
+    for b in content or []:
+        if isinstance(b, str):
+            pieces.append(b)
+            continue
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text":
+            pieces.append(str(b.get("text") or ""))
+        elif b.get("type") == "image":
+            src = b.get("source") or {}
+            if src.get("type") == "base64":
+                data_url = f"data:{src.get('media_type') or 'image/png'};base64,{src.get('data') or ''}"
+                images.append({"type": "image_url", "image_url": {"url": data_url}})
+            elif src.get("type") == "url" and src.get("url"):
+                images.append({"type": "image_url", "image_url": {"url": src["url"]}})
+    text = "\n".join(p for p in pieces if p)
+    if not images:
+        return text
+    parts = []
+    if text.strip():
+        parts.append({"type": "text", "text": text})
+    return parts + images
+
+
 def to_openai_messages(body) -> list:
     out = []
 
@@ -127,30 +161,20 @@ def to_openai_messages(body) -> list:
             continue
 
         # user：图像块转 OpenAI image_url，其余按文本处理
-        pieces, images = [], []
-        for b in others:
-            if not isinstance(b, dict):
-                continue
-            if b.get("type") == "image":
-                src = b.get("source") or {}
-                if src.get("type") == "base64":
-                    data_url = f"data:{src.get('media_type') or 'image/png'};base64,{src.get('data') or ''}"
-                    images.append({"type": "image_url", "image_url": {"url": data_url}})
-                elif src.get("type") == "url" and src.get("url"):
-                    images.append({"type": "image_url", "image_url": {"url": src["url"]}})
-            elif b.get("type") == "text":
-                pieces.append(str(b.get("text") or ""))
-
-        if images:
-            out.append({"role": "user", "content": ([{"type": "text", "text": "\n".join(pieces)}] if pieces else []) + images})
-        elif pieces:
-            out.append({"role": "user", "content": "\n".join(pieces)})
+        converted = content_to_openai(others)
+        if isinstance(converted, list) or converted:
+            out.append({"role": "user", "content": converted})
 
         for tr in tool_results:
+            # 工具结果（read_image / CUA 截屏）里的 image 块必须保留，
+            # 否则模型只收到一行文本说明，看不到图。
+            tr_content = content_to_openai(tr.get("content"))
+            if not tr_content:
+                tr_content = json.dumps(tr.get("content"), ensure_ascii=False)[:20000]
             out.append({
                 "role": "tool",
                 "tool_call_id": tr.get("tool_use_id") or "",
-                "content": text_of(tr.get("content")) or json.dumps(tr.get("content"), ensure_ascii=False)[:20000],
+                "content": tr_content,
             })
     return out
 
@@ -204,7 +228,13 @@ def build_ark_payload(body, model: str) -> dict:
         "stream": stream,
     }
     if thinking_on:
-        effort = body.get("reasoning_effort") or os.environ.get("ARK_REASONING_EFFORT") or "max"
+        # DSH 的 dsh-llm-deepseek 把用户选的档位放在 Anthropic Messages 的
+        # output_config.effort 里（off/low/high/max），并不发 reasoning_effort。
+        # 之前不读这个字段，UI 上选 High 实际仍走 ARK_REASONING_EFFORT=max。
+        output_config = body.get("output_config") or {}
+        effort = (body.get("reasoning_effort")
+                  or (output_config.get("effort") if isinstance(output_config, dict) else None)
+                  or os.environ.get("ARK_REASONING_EFFORT") or "max")
         payload["reasoning_effort"] = str(effort).strip().lower()
     payload.update(to_openai_tools(body, thinking_on))
     if stream:
@@ -389,6 +419,7 @@ ALLOWED_MODELS = {
     "doubao-seed-2-2-turbo-261215",
     "doubao-seed-2-1-lite-260915",
     "deepseek-v4-1-flash-261214",
+    "deepseek-v4-1-flash-economy-261214",
     "coze-2-2-turbo-261215",
 }
 MODEL_ALIASES = {

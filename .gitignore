@@ -8,6 +8,7 @@
 !/Harness AI/
 !/Mr.PM/
 !/Palette/
+!/Super Agent Two/
 
 # ===== 以下敏感/临时文件，即使在被跟踪目录内也不进入 Git =====
 .env
@@ -35,6 +36,7 @@ node_modules/
 # DSH 桥接：本机密钥与日志
 Super Agent/dsh/API密钥.md
 Super Agent/dsh/bridge*.log
+Super Agent/dsh/bridge.log.*
 Super Agent/dsh/_bridge_test.py
 Super Agent/dsh/_probe_*.py
 
@@ -49,6 +51,7 @@ Super Agent/probe/*.jsonl
 Super Agent/dsh/API密钥.md
 Super Agent/dsh/backup/
 Super Agent/dsh/bridge*.log
+Super Agent/dsh/bridge.log.*
 Super Agent/dsh/_*
 Super Agent/dsh/*.png
 Super Agent/dsh/*.jpg

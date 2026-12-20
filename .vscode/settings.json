@@ -1,4 +1,7 @@
 {
   "workbench.colorTheme": "Pierre Light Soft",
-  "workbench.iconTheme": "Material-Icon-Theme"
+  "workbench.iconTheme": "material-icon-theme",
+  "rust-analyzer.server.path": "D:\\rust\\cargo\\bin\\rust-analyzer.exe",
+  "rust-analyzer.check.command": "clippy",
+  "rust-analyzer.cargo.targetDir": true
 }
