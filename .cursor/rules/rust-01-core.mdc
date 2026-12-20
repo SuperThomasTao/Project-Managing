@@ -1,0 +1,18 @@
+---
+description: Rust 编码硬约束：写/改 .rs 或 Cargo.toml 时自动生效，完整协议见 .cursor/skills/rust/SKILL.md
+globs: **/*.rs, **/Cargo.toml
+alwaysApply: false
+---
+
+# Rust 硬约束
+
+1. 新增依赖只走 `cargo add`，不手写记忆里的版本号；API 不确定就查 docs.rs 对应版本。
+2. 按模块推进：改完一个文件立刻 `cargo check`，修完再下一个；不一次性生成整个 crate。
+3. 生产代码不用裸 `unwrap()` / `expect()`；库用 `thiserror`，应用入口用 `anyhow` + `.context()`。
+4. 日志用 `tracing`，不用 `println!`；不引入 `unsafe`（需要时先说明理由等确认）。
+5. 交付前必须跑 `cargo check` + `cargo clippy --all-targets -- -D warnings` + `cargo fmt`，并如实报告跑了什么、结果如何。
+6. 没编译验证过的代码必须标注「未编译验证」，不许把「看起来对」说成「能跑」。
+
+环境：rustup/cargo 在 `D:\rust`（RUSTUP_HOME=`D:\rust\rustup`、CARGO_HOME=`D:\rust\cargo`），MSVC 链接器来自 `D:\Visual Studio`（VS 2022 Build Tools）。
+
+完整协议、坑表与验证清单：`@.cursor/skills/rust/SKILL.md`

@@ -1,0 +1,53 @@
+---
+description: caveman-compress 触发指针常驻：什么时候该调用压缩流程、删什么留什么。全文与脚本不常驻。
+alwaysApply: true
+---
+
+# 文本压缩（源：caveman-compress 技能）
+
+**本文件只常驻「何时用 + 删留清单」，不带脚本和流程说明。**
+完整流程见 `~/.cursor/skills/caveman-compress/SKILL.md`。
+
+## 触发条件
+
+只在两种情况下启用：
+
+1. 用户显式输入 `/caveman-compress <文件路径>`
+2. 用户明说「把这个文件压缩一下 / 省点 token」
+
+**必须拿到明确文件路径。** 用户贴的是裸文本而不是路径时：不要就地即兴压缩，先要路径，或提议先把文本存成文件。
+绝不允许把自己的推理和旁白写进压缩结果。
+
+## 删什么
+
+- 冠词：a / an / the
+- 填充词：just / really / basically / actually / simply / essentially / generally
+- 客套：sure / certainly / of course / happy to / I'd recommend
+- 模糊措辞：it might be worth / you could consider / it would be good to
+- 冗余句式：in order to → to；make sure to → ensure；the reason is because → because
+- 连接性废话：however / furthermore / additionally / in addition
+
+## 一个字都不许改
+
+代码块（含注释、空行、顺序）、行内代码、URL 与链接、文件路径、命令、
+技术术语与专有名词、日期、版本号、数值、环境变量。
+
+**代码块是只读区。只压代码块外面的散文，不要跨越代码块合并段落。**
+
+## 保留结构
+
+所有 markdown 标题原文保留（只压缩标题下的正文）、列表层级、编号、
+表格结构（只压单元格文字）、frontmatter。
+
+## 边界
+
+- 只压自然语言文件：`.md` `.txt` `.typ` `.typst` `.tex` 及无扩展名文件。
+- 绝不改动：`.py` `.js` `.ts` `.json` `.yaml` `.toml` `.env` `.lock` `.css` `.html` `.xml` `.sql` `.sh`。
+- 混合内容文件：只压散文部分。拿不准是代码还是散文，就不动。
+- 原文件覆盖前备份到 `%LOCALAPPDATA%\caveman-compress\backups\<父目录名>\`（**不是**源文件旁边，避免被技能自动加载器当成活文件重新读进来）。
+- 永远不压 `*.original.md`。
+
+## 安全
+
+压缩会把文件全文发给脚本配置的模型提供方。文件名像密钥的（`.env`、`credentials`、`secrets`、`.netrc`）在读取前就拒绝；
+内容含凭证（私钥块、云/Git/模型 token）在发送前就拒绝。
