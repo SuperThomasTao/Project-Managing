@@ -1,0 +1,1 @@
+已创建 `out/beta.txt`，并写入内容 `BETA-DOUBAO-TURBO`。

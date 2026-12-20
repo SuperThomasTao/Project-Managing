@@ -1,0 +1,1 @@
+已创建 `out/alpha.txt`，内容为 `ALPHA-DOUBAO-LITE`（UTF-8），未改动其他文件。

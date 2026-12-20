@@ -1,0 +1,24 @@
+{
+  "task": "T02",
+  "adapter": "api",
+  "mode": "designated",
+  "api": "doubao-lite",
+  "executor": "doubao-lite",
+  "reviewer": null,
+  "review": null,
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\lab\\stage4-skills",
+  "status": "pass",
+  "usage": {
+    "completion_tokens": 3860,
+    "prompt_tokens": 1770,
+    "total_tokens": 5630,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 3355
+    }
+  },
+  "finished_at": "2026-12-17 20:33:30"
+}

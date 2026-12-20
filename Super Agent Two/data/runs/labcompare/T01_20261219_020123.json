@@ -1,0 +1,39 @@
+{
+  "task": "T01",
+  "adapter": "codex",
+  "mode": "single",
+  "api": null,
+  "executor": "codex",
+  "reviewer": null,
+  "review": null,
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labcompare",
+  "status": "pass",
+  "usage": {
+    "input_tokens": 47614,
+    "cached_input_tokens": 23208,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 600,
+    "reasoning_output_tokens": 199
+  },
+  "lane": "doubao-lite",
+  "attempts": 1,
+  "duration_ms": 26253,
+  "verify_cmd": "powershell -NoProfile -Command \"if ((Get-Content -Raw 'out/answer.md').Length -gt 20) { exit 0 } else { exit 1 }\"",
+  "verify_rc": 0,
+  "events_path": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\labcompare\\T01_20261219_020057.events.jsonl",
+  "artifacts": [
+    {
+      "path": "out/answer.md",
+      "kind": "file",
+      "bytes": 314,
+      "sha256": "c874827936959884"
+    }
+  ],
+  "error_kind": null,
+  "backoff_count": 0,
+  "warmup_requests": 0,
+  "warmup_tokens": 0,
+  "routed_by": "cli",
+  "finished_at": "2026-12-19 02:01:23"
+}

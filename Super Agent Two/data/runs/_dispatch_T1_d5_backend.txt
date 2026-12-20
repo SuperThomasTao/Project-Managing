@@ -1,0 +1,34 @@
+任务：给 Super Agent Hub 增加「对话回放」后端接口（需求 D5）。
+
+工作目录：D:\My File\Cursor Project\Project Managing
+
+只允许修改/新建以下文件，禁止碰其他任何文件：
+- Super Agent\hub\turns.py（新建）
+- Super Agent\hub\server.py（只加一个路由，别的不要动）
+
+背景（已核实的事实）：
+- Harness AI\runs\<项目目录>\*.json 是单任务审计记录，字段含 task、project（绝对路径）、events_path（绝对路径，指向 codex JSONL 事件文件，一行一个 JSON）。
+- JSONL 事件类型：thread.started、turn.started、item.started、item.completed、turn.completed。
+- item.completed 的 item.type 有：agent_message（text 为对话正文）、reasoning（text）、command_execution（有 command 与 exit_code 字段）、error（message）。
+- turn.completed 带 usage。
+
+实现要求：
+1. 新建 Super Agent\hub\turns.py，提供函数 load_turns(run_record, limit=500) -> dict：
+   输出 {"task","project","events_path","exists","turns","unknown_count","usage"}。
+   turns 元素统一形状：{"role": "assistant"|"reasoning"|"tool", "text": str, "exit_code": int|null}。
+   映射：agent_message→assistant；reasoning→reasoning（text 截断 2000 字符）；command_execution→tool（text 取 command 字段，没有则取整行 JSON 前 200 字符）；error→tool（text 取 message）。
+   容错：坏行/非 JSON 行计入 unknown_count 继续解析，绝不抛异常；events_path 不存在或为空时 exists=false、turns=[]；总条数超过 limit 时保留最后 limit 条（最近的在后）。
+   usage 取 turn.completed.usage，没有则为 null。
+2. Super Agent\hub\server.py 增加路由 GET /api/turns?project=<runs目录名>&task=<任务ID>：
+   - 放在 do_GET 内 /api/runs 分支之后，且必须在 _authorized() 检查之后（不额外加鉴权代码，跟着现有顺序走）。
+   - 在 STORE.load_runs() 结果里按 _project==project 且 task==task 找记录，取最新一条（load_runs 已按 mtime 倒序，取第一条即可），调用 turns.load_turns 返回。
+   - project 或 task 缺失返回 400；找不到记录返回 404。
+   - 顶部 import 增加 turns 模块（与 import store 并列）。
+3. 文件编码 UTF-8 无 BOM。用 PowerShell 写文件，禁止用 apply_patch（Windows 下会坏）。
+
+自测（全部必须做，逐条贴出真实输出）：
+a. 在 "Super Agent\hub" 目录：python -m py_compile turns.py server.py
+b. python -c "import json,store,turns; runs=store.FileStore().load_runs(); r=[x for x in runs if x.get('events_path') and (runs and __import__('pathlib').Path(x['events_path']).exists())][0]; d=turns.load_turns(r); print(json.dumps({k:d[k] for k in ('task','exists','unknown_count','usage')},ensure_ascii=False)); print(json.dumps(d['turns'][:3],ensure_ascii=False)[:400])"
+c. 后台起服务器：python server.py --port 8771（Start-Process 或 Start-Job），然后 curl.exe "http://127.0.0.1:8771/api/turns?project=labcodex&task=T02"，确认 200 且 turns 非空，贴出前 300 字符；最后杀掉服务器进程。
+
+完成后一句话汇报：改了哪些文件、三项自测结果。

@@ -1,0 +1,24 @@
+{
+  "task": "T02",
+  "adapter": "api",
+  "mode": "designated",
+  "api": "doubao-turbo",
+  "executor": "doubao-turbo",
+  "reviewer": null,
+  "review": null,
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\lab\\stage1-sample",
+  "status": "fail",
+  "usage": {
+    "completion_tokens": 350,
+    "prompt_tokens": 483,
+    "total_tokens": 833,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 347
+    }
+  },
+  "finished_at": "2026-12-17 22:38:44"
+}

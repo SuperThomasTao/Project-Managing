@@ -1,0 +1,1 @@
+已创建 `out/probe_ok.txt`，内容为 `HARNESS-CODEX-OK`（仅此一处改动，未运行验收命令）。

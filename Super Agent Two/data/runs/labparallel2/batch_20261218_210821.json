@@ -1,0 +1,32 @@
+{
+  "batch": "20261218_210821",
+  "adapter": "mock",
+  "workers": 1,
+  "lanes": [
+    null
+  ],
+  "results": [
+    {
+      "task": "T01",
+      "lane": null,
+      "status": "pass",
+      "rc": 0,
+      "tail": "[完成] 任务 T01 通过，记录已写入 D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\labparallel2\\T01_20261218_210820.json"
+    },
+    {
+      "task": "T02",
+      "lane": null,
+      "status": "pass",
+      "rc": 0,
+      "tail": "[完成] 任务 T02 通过，记录已写入 D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\labparallel2\\T02_20261218_210820.json"
+    },
+    {
+      "task": "T03",
+      "lane": null,
+      "status": "pass",
+      "rc": 0,
+      "tail": "[完成] 任务 T03 通过，记录已写入 D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\labparallel2\\T03_20261218_210821.json"
+    }
+  ],
+  "finished_at": "2026-12-18 21:08:21"
+}

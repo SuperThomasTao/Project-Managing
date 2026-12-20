@@ -1,0 +1,38 @@
+{
+  "task": "T01",
+  "adapter": "api",
+  "mode": "dual",
+  "api": "doubao-lite",
+  "executor": "doubao-lite",
+  "reviewer": "doubao-turbo",
+  "review": {
+    "api": "doubao-turbo",
+    "verdict": "PASS",
+    "usage": {
+      "completion_tokens": 10366,
+      "prompt_tokens": 3102,
+      "total_tokens": 13468,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 10277
+      }
+    }
+  },
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\lab\\stage4-skills",
+  "status": "pass",
+  "usage": {
+    "completion_tokens": 6867,
+    "prompt_tokens": 1869,
+    "total_tokens": 8736,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 5686
+    }
+  },
+  "finished_at": "2026-12-17 20:32:35"
+}

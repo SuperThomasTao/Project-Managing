@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Harness AI · API 管理</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f7fa; color: #2c3e50; min-height: 100vh; }
+  .header { background: #fff; padding: 18px 28px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 10; }
+  .header h1 { font-size: 20px; font-weight: 600; color: #1a73e8; }
+  .header .actions { display: flex; gap: 10px; }
+  button { border: none; border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 13px; transition: all 0.2s; }
+  .btn-primary { background: #1a73e8; color: #fff; }
+  .btn-primary:hover { background: #1557b0; }
+  .btn-secondary { background: #e8eaed; color: #333; }
+  .btn-secondary:hover { background: #dcdfe3; }
+  .btn-danger { background: #fdecea; color: #d93025; }
+  .btn-danger:hover { background: #f8d7da; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .container { max-width: 1200px; margin: 24px auto; padding: 0 20px; }
+  .toast { position: fixed; top: 80px; right: 20px; padding: 12px 20px; border-radius: 8px; color: #fff; font-size: 14px; z-index: 1000; display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+  .toast.error { background: #d93025; display: block; }
+  .toast.success { background: #34a853; display: block; }
+  .card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); border-left: 4px solid transparent; }
+  .card.default { border-left-color: #1a73e8; background: #f0f6ff; }
+  .card.disabled { opacity: 0.7; }
+  .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+  .card-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+  .badge { padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 500; }
+  .badge.default { background: #1a73e8; color: #fff; }
+  .badge.inline { background: #e6f4ea; color: #137333; }
+  .badge.env-ok { background: #e8f0fe; color: #1967d2; }
+  .badge.env-missing { background: #fef7e0; color: #b06000; }
+  .badge.none { background: #f1f3f4; color: #5f6368; }
+  .card-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; font-size: 13px; color: #5f6368; margin-bottom: 14px; }
+  .meta-item { word-break: break-all; }
+  .meta-item strong { color: #333; font-weight: 500; }
+  .card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .switch { position: relative; display: inline-block; width: 44px; height: 24px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; cursor: pointer; inset: 0; background: #ccc; border-radius: 24px; transition: 0.3s; }
+  .slider:before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.3s; }
+  input:checked + .slider { background: #34a853; }
+  input:checked + .slider:before { transform: translateX(20px); }
+  .modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 100; }
+  .modal { background: #fff; border-radius: 12px; width: 480px; max-width: 90vw; max-height: 85vh; overflow-y: auto; padding: 24px; }
+  .modal h3 { font-size: 18px; margin-bottom: 16px; color: #202124; }
+  .form-group { margin-bottom: 14px; }
+  .form-group label { display: block; font-size: 13px; margin-bottom: 5px; color: #3c4043; font-weight: 500; }
+  .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 8px 12px; border: 1px solid #dadce0; border-radius: 8px; font-size: 14px; font-family: inherit; }
+  .form-group textarea { resize: vertical; min-height: 60px; }
+  .form-hint { font-size: 12px; color: #5f6368; margin-top: 4px; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+  .empty { text-align: center; padding: 60px 20px; color: #5f6368; background: #fff; border-radius: 12px; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>Harness AI · API 管理</h1>
+  <div class="actions">
+    <button class="btn-secondary" onclick="loadState()">刷新</button>
+    <button class="btn-primary" onclick="openAddModal()">＋ 添加 API</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="container" id="container">
+  <div class="empty">加载中...</div>
+</div>
+
+<!-- 添加/编辑弹窗 -->
+<div class="modal-mask" id="addModal">
+  <div class="modal">
+    <h3 id="addModalTitle">添加 API</h3>
+    <div class="form-group">
+      <label>名称 *</label>
+      <input id="f_name" placeholder="例如：OpenAI GPT-4">
+    </div>
+    <div class="form-group">
+      <label>Base URL *</label>
+      <input id="f_base_url" placeholder="https://api.openai.com/v1">
+    </div>
+    <div class="form-group">
+      <label>模型 *</label>
+      <input id="f_model" placeholder="gpt-4o">
+    </div>
+    <div class="form-group" id="keyGroup">
+      <label>API Key</label>
+      <input id="f_api_key" type="password" placeholder="sk-...">
+      <div class="form-hint">留空则不配置 Key</div>
+    </div>
+    <div class="form-group">
+      <label>Key 存储模式</label>
+      <select id="f_key_mode">
+        <option value="env">写入 .env 环境变量</option>
+        <option value="inline">直接写在 apis.json</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Thinking 模式</label>
+      <select id="f_thinking">
+        <option value="enabled">enabled</option>
+        <option value="disabled">disabled</option>
+        <option value="auto">auto</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>超时 (秒)</label>
+      <input id="f_timeout" type="number" value="30">
+    </div>
+    <div class="form-group">
+      <label>Fallback API</label>
+      <select id="f_fallback">
+        <option value="">（无）</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>备注</label>
+      <textarea id="f_notes" placeholder="可选备注..."></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal('addModal')">取消</button>
+      <button class="btn-primary" id="saveBtn" onclick="saveApi()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 重命名弹窗 -->
+<div class="modal-mask" id="renameModal">
+  <div class="modal">
+    <h3>重命名 API</h3>
+    <div class="form-group">
+      <label>新名称</label>
+      <input id="r_name">
+      <div class="form-hint">旧名称会自动保留为别名，旧引用不会失效</div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal('renameModal')">取消</button>
+      <button class="btn-primary" onclick="doRename()">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- 替换 Key 弹窗 -->
+<div class="modal-mask" id="setKeyModal">
+  <div class="modal">
+    <h3>替换 API Key</h3>
+    <div class="form-group">
+      <label>新 Key 值</label>
+      <input id="k_value" type="password" placeholder="sk-...">
+    </div>
+    <div class="form-group">
+      <label>存储模式</label>
+      <select id="k_mode">
+        <option value="env">写入 .env 环境变量</option>
+        <option value="inline">直接写在 apis.json</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal('setKeyModal')">取消</button>
+      <button class="btn-primary" onclick="doSetKey()">确认替换</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentState = null;
+let editingId = null;
+let renamingId = null;
+let settingKeyId = null;
+
+async function post(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  return res.json();
+}
+
+function showToast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast ' + type;
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, 3000);
+}
+
+function closeModal(id) {
+  document.getElementById(id).style.display = 'none';
+}
+
+function openModal(id) {
+  document.getElementById(id).style.display = 'flex';
+}
+
+async function loadState() {
+  try {
+    const res = await fetch('/api/state');
+    const data = await res.json();
+    if (data.ok) {
+      currentState = data;
+      render();
+    } else {
+      showToast(data.error || '加载失败', 'error');
+    }
+  } catch(e) {
+    showToast('网络请求失败：' + e.message, 'error');
+  }
+}
+
+function handleResp(resp) {
+  if (resp.ok) {
+    currentState = resp;
+    render();
+    return true;
+  } else {
+    showToast(resp.error || '操作失败', 'error');
+    render();
+    return false;
+  }
+}
+
+function render() {
+  const c = document.getElementById('container');
+  if (!currentState || !currentState.apis || currentState.apis.length === 0) {
+    c.innerHTML = '<div class="empty">暂无 API，点击右上角「添加 API」创建第一条配置</div>';
+    return;
+  }
+  const defaultId = currentState.default;
+  let html = '';
+  currentState.apis.forEach(api => {
+    const isDefault = api.id === defaultId || api.name === defaultId;
+    const statusMap = {
+      'inline': 'inline',
+      'env-ok': 'env-ok',
+      'env-missing': 'env-missing',
+      'none': 'none'
+    };
+    const statusText = {
+      'inline': 'Key 内置',
+      'env-ok': '环境变量已配置',
+      'env-missing': '环境变量缺值',
+      'none': '未配置 Key'
+    };
+    const cls = isDefault ? 'card default' : (api.enabled ? 'card' : 'card disabled');
+    html += `<div class="${cls}">
+      <div class="card-header">
+        <div class="card-title">
+          ${api.name}
+          ${isDefault ? '<span class="badge default">默认</span>' : ''}
+          <span class="badge ${statusMap[api.key_status] || 'none'}">${statusText[api.key_status] || api.key_status}</span>
+          ${!api.enabled ? '<span class="badge none">已停用</span>' : ''}
+        </div>
+        <label class="switch">
+          <input type="checkbox" ${api.enabled ? 'checked' : ''} onchange="doToggle('${api.id}', this.checked)">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="card-meta">
+        <div class="meta-item"><strong>ID:</strong> ${api.id}</div>
+        <div class="meta-item"><strong>别名:</strong> ${(api.aliases || []).join('、') || '无'}</div>
+        <div class="meta-item"><strong>模型:</strong> ${api.model || '-'}</div>
+        <div class="meta-item"><strong>Base URL:</strong> ${api.base_url || '-'}</div>
+        <div class="meta-item"><strong>超时:</strong> ${api.timeout || 30}s</div>
+        <div class="meta-item"><strong>Thinking:</strong> ${api.thinking || 'enabled'}</div>
+        <div class="meta-item"><strong>Fallback:</strong> ${api.fallback || '无'}</div>
+        ${api.notes ? `<div class="meta-item"><strong>备注:</strong> ${api.notes}</div>` : ''}
+      </div>
+      <div class="card-actions">
+        ${!isDefault ? `<button class="btn-secondary btn-sm" onclick="doSetDefault('${api.id}')">设为默认</button>` : ''}
+        <button class="btn-secondary btn-sm" onclick="openRename('${api.id}')">重命名</button>
+        <button class="btn-secondary btn-sm" onclick="openSetKey('${api.id}')">替换 Key</button>
+        <button class="btn-secondary btn-sm" onclick="openEdit('${api.id}')">编辑</button>
+        <button class="btn-danger btn-sm" onclick="doDelete('${api.id}')">删除</button>
+      </div>
+    </div>`;
+  });
+  c.innerHTML = html;
+}
+
+function fillFallbackOptions(currentId) {
+  const sel = document.getElementById('f_fallback');
+  sel.innerHTML = '<option value="">（无）</option>';
+  if (!currentState || !currentState.apis) return;
+  currentState.apis.forEach(a => {
+    if (a.id !== currentId) {
+      sel.innerHTML += `<option value="${a.name}">${a.name}</option>`;
+    }
+  });
+}
+
+function openAddModal() {
+  editingId = null;
+  document.getElementById('addModalTitle').textContent = '添加 API';
+  document.getElementById('f_name').value = '';
+  document.getElementById('f_base_url').value = '';
+  document.getElementById('f_model').value = '';
+  document.getElementById('f_api_key').value = '';
+  document.getElementById('keyGroup').style.display = 'block';
+  document.getElementById('f_key_mode').value = 'env';
+  document.getElementById('f_thinking').value = 'enabled';
+  document.getElementById('f_timeout').value = 30;
+  document.getElementById('f_notes').value = '';
+  fillFallbackOptions(null);
+  document.getElementById('f_fallback').value = '';
+  openModal('addModal');
+}
+
+function openEdit(id) {
+  const api = currentState.apis.find(a => a.id === id);
+  if (!api) return;
+  editingId = id;
+  document.getElementById('addModalTitle').textContent = '编辑 API: ' + api.name;
+  document.getElementById('f_name').value = api.name;
+  document.getElementById('f_base_url').value = api.base_url || '';
+  document.getElementById('f_model').value = api.model || '';
+  document.getElementById('f_api_key').value = '';
+  document.getElementById('keyGroup').style.display = 'none';
+  document.getElementById('f_thinking').value = api.thinking || 'enabled';
+  document.getElementById('f_timeout').value = api.timeout || 30;
+  document.getElementById('f_notes').value = api.notes || '';
+  fillFallbackOptions(id);
+  document.getElementById('f_fallback').value = api.fallback || '';
+  openModal('addModal');
+}
+
+async function saveApi() {
+  const name = document.getElementById('f_name').value.trim();
+  const base_url = document.getElementById('f_base_url').value.trim();
+  const model = document.getElementById('f_model').value.trim();
+  if (!name || !base_url || !model) {
+    showToast('名称、Base URL、模型为必填项', 'error');
+    return;
+  }
+  if (editingId) {
+    const body = {
+      id: editingId,
+      name, base_url, model,
+      thinking: document.getElementById('f_thinking').value,
+      timeout: parseInt(document.getElementById('f_timeout').value) || 30,
+      fallback: document.getElementById('f_fallback').value,
+      notes: document.getElementById('f_notes').value.trim()
+    };
+    const resp = await post('/api/update', body);
+    if (handleResp(resp)) {
+      closeModal('addModal');
+      showToast('保存成功');
+    }
+  } else {
+    const body = {
+      name, base_url, model,
+      api_key: document.getElementById('f_api_key').value.trim(),
+      key_mode: document.getElementById('f_key_mode').value,
+      thinking: document.getElementById('f_thinking').value,
+      timeout: parseInt(document.getElementById('f_timeout').value) || 30,
+      fallback: document.getElementById('f_fallback').value,
+      notes: document.getElementById('f_notes').value.trim()
+    };
+    const resp = await post('/api/add', body);
+    if (handleResp(resp)) {
+      closeModal('addModal');
+      showToast('添加成功');
+    }
+  }
+}
+
+function openRename(id) {
+  const api = currentState.apis.find(a => a.id === id);
+  renamingId = id;
+  document.getElementById('r_name').value = api.name;
+  openModal('renameModal');
+}
+
+async function doRename() {
+  const name = document.getElementById('r_name').value.trim();
+  if (!name) { showToast('名称不能为空', 'error'); return; }
+  const resp = await post('/api/update', { id: renamingId, name });
+  if (handleResp(resp)) {
+    closeModal('renameModal');
+    showToast('重命名成功，旧名已保留为别名');
+  }
+}
+
+function openSetKey(id) {
+  settingKeyId = id;
+  document.getElementById('k_value').value = '';
+  document.getElementById('k_mode').value = 'env';
+  openModal('setKeyModal');
+}
+
+async function doSetKey() {
+  const value = document.getElementById('k_value').value.trim();
+  if (!value) { showToast('Key 值不能为空', 'error'); return; }
+  const mode = document.getElementById('k_mode').value;
+  const resp = await post('/api/set-key', { id: settingKeyId, mode, value });
+  if (handleResp(resp)) {
+    closeModal('setKeyModal');
+    showToast('Key 替换成功');
+  }
+}
+
+async function doDelete(id) {
+  const api = currentState.apis.find(a => a.id === id);
+  if (!confirm(`确定要删除 API「${api.name}」吗？此操作不可恢复。`)) return;
+  const resp = await post('/api/delete', { id });
+  if (handleResp(resp)) {
+    showToast('已删除');
+  }
+}
+
+async function doToggle(id, enabled) {
+  const resp = await post('/api/toggle', { id, enabled });
+  handleResp(resp);
+}
+
+async function doSetDefault(id) {
+  const resp = await post('/api/set-default', { id });
+  if (handleResp(resp)) {
+    showToast('已设为默认 API');
+  }
+}
+
+loadState();
+</script>
+</body>
+</html>

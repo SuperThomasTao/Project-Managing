@@ -1,0 +1,43 @@
+{
+  "task": "T01",
+  "adapter": "api",
+  "mode": "single",
+  "api": "doubao-turbo",
+  "executor": "doubao-turbo",
+  "reviewer": null,
+  "review": null,
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labcompare",
+  "status": "pass",
+  "usage": {
+    "completion_tokens": 218,
+    "prompt_tokens": 2139,
+    "total_tokens": 2357,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 164
+    }
+  },
+  "lane": null,
+  "attempts": 1,
+  "duration_ms": 4448,
+  "verify_cmd": "powershell -NoProfile -Command \"if ((Get-Content -Raw 'out/answer.md').Length -gt 20) { exit 0 } else { exit 1 }\"",
+  "verify_rc": 0,
+  "events_path": null,
+  "artifacts": [
+    {
+      "path": "out/answer.md",
+      "kind": "file",
+      "bytes": 248,
+      "sha256": "5c4dd7089511715e"
+    }
+  ],
+  "error_kind": null,
+  "backoff_count": 0,
+  "warmup_requests": 0,
+  "warmup_tokens": 0,
+  "routed_by": "cli",
+  "finished_at": "2026-12-19 02:00:56"
+}

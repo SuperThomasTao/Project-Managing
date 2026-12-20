@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "filesystem": {
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "env": {},
+      "notes": "官方文件系统 MCP 服务器示例。启用后，任务里写「工具：on」或「工具：filesystem」即可让 api 适配器读写项目文件。首次运行需 npx 能联网下载该包（Node.js 环境）。"
+    }
+  }
+}

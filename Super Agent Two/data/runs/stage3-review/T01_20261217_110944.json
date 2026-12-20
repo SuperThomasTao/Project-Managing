@@ -1,0 +1,27 @@
+{
+  "task": "T01",
+  "adapter": "api",
+  "mode": "dual",
+  "api": "doubao-lite",
+  "executor": "doubao-lite",
+  "reviewer": "doubao-turbo",
+  "review": {
+    "api": "doubao-turbo",
+    "verdict": "[doubao-turbo] API HTTP 400：请求体不合法（检查字段/编码）；响应：{\"error\":{\"code\":\"InvalidParameter\",\"message\":\"Unsupported thinking type for the current model: auto Request id: 02179747698542717602b7b13af2fe2da186d5f4d107a071ce509\",\"param\":\"\",\"type\":\"BadRequest\"}}",
+    "usage": null
+  },
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\lab\\stage3-review",
+  "status": "fail",
+  "usage": {
+    "completion_tokens": 63,
+    "prompt_tokens": 705,
+    "total_tokens": 768,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "finished_at": "2026-12-17 11:09:44"
+}

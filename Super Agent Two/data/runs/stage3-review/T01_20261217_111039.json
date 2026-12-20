@@ -1,0 +1,37 @@
+{
+  "task": "T01",
+  "adapter": "api",
+  "mode": "dual",
+  "api": "doubao-lite",
+  "executor": "doubao-lite",
+  "reviewer": "doubao-turbo",
+  "review": {
+    "api": "doubao-turbo",
+    "verdict": "PASS",
+    "usage": {
+      "completion_tokens": 210,
+      "prompt_tokens": 691,
+      "total_tokens": 901,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 168
+      }
+    }
+  },
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\lab\\stage3-review",
+  "status": "pass",
+  "usage": {
+    "completion_tokens": 77,
+    "prompt_tokens": 558,
+    "total_tokens": 635,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "finished_at": "2026-12-17 11:10:39"
+}

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "notes": "项目注册表：alias 是短名（唯一、不区分大小写），供 harness 模式与斜杠命令定位项目；path 相对 Harness AI 根目录，也可写绝对路径。新增项目手工追加一条条目即可（改 JSON 不用改代码）。",
+  "projects": [
+    {
+      "alias": "stage1",
+      "name": "Stage1 隔离样例（Mock 干跑）",
+      "path": "lab/stage1-sample"
+    },
+    {
+      "alias": "stage2",
+      "name": "Stage2 豆包 API 样例",
+      "path": "lab/stage2-api"
+    },
+    {
+      "alias": "stage3",
+      "name": "Stage3 双模型自评审样例",
+      "path": "lab/stage3-review"
+    },
+    {
+      "alias": "stage4",
+      "name": "Stage4 技能库收尾（P2.A）",
+      "path": "lab/stage4-skills"
+    },
+    {
+      "alias": "apim",
+      "name": "API Management 管理台",
+      "path": "API Management"
+    }
+  ]
+}

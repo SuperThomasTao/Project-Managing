@@ -1,0 +1,46 @@
+{
+  "task": "T01",
+  "adapter": "codex",
+  "mode": "single",
+  "api": null,
+  "executor": "codex",
+  "reviewer": null,
+  "review": null,
+  "isolation": {
+    "branch": "harness/T01_20261219_004143",
+    "worktree": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\worktrees\\labpargit\\T01_20261219_004143",
+    "original_branch": "main",
+    "merged": true,
+    "worktree_status": "",
+    "merge_commit": "dd84b5a22bda6a7ea3a86719498474359b005c27"
+  },
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labpargit",
+  "status": "pass",
+  "usage": {
+    "input_tokens": 19748,
+    "cached_input_tokens": 9528,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 188,
+    "reasoning_output_tokens": 70
+  },
+  "lane": "doubao-lite",
+  "attempts": 1,
+  "duration_ms": 17990,
+  "verify_cmd": "powershell -NoProfile -Command \"if ((Get-Content -Raw 'out/p1.txt').Trim() -eq 'P1') { exit 0 } else { exit 1 }\"",
+  "verify_rc": 0,
+  "events_path": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\T01_20261219_004143\\T01_20261219_004143.events.jsonl",
+  "artifacts": [
+    {
+      "path": "out/p1.txt",
+      "kind": "file",
+      "bytes": 7,
+      "sha256": "f9587ec159af82f0"
+    }
+  ],
+  "error_kind": null,
+  "backoff_count": 0,
+  "warmup_requests": 0,
+  "warmup_tokens": 0,
+  "routed_by": "auto-files",
+  "finished_at": "2026-12-19 00:42:01"
+}

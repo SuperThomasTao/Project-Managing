@@ -1,0 +1,26 @@
+{
+  "batch": "20261219_015708",
+  "adapter": "api",
+  "workers": 2,
+  "lanes": [
+    "doubao-lite",
+    "doubao-turbo"
+  ],
+  "results": [
+    {
+      "task": "T01",
+      "lane": "doubao-lite",
+      "status": "fail",
+      "rc": 1,
+      "tail": "[错误] api 适配器需要在任务里声明「交付物：<相对路径>」；文本型执行器不会自己写文件，由本适配器按该路径落盘。"
+    },
+    {
+      "task": "T02",
+      "lane": "doubao-turbo",
+      "status": "fail",
+      "rc": 1,
+      "tail": "[错误] api 适配器需要在任务里声明「交付物：<相对路径>」；文本型执行器不会自己写文件，由本适配器按该路径落盘。"
+    }
+  ],
+  "finished_at": "2026-12-19 01:57:08"
+}

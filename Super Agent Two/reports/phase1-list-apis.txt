@@ -1,0 +1,9 @@
+﻿
+id   name         enabled fallback     models
+--   ----         ------- --------     ------
+api1 doubao-lite     True doubao-turbo       
+api2 doubao-turbo    True                    
+
+
+
+default: doubao-turbo

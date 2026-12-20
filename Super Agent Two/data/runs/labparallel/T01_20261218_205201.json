@@ -1,0 +1,23 @@
+{
+  "task": "T01",
+  "adapter": "mock",
+  "mode": "single",
+  "api": null,
+  "executor": "mock",
+  "reviewer": null,
+  "review": null,
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labparallel",
+  "status": "pass",
+  "usage": null,
+  "lane": null,
+  "attempts": 1,
+  "duration_ms": 211,
+  "verify_cmd": "powershell -NoProfile -Command \"exit 0\"",
+  "verify_rc": 0,
+  "events_path": null,
+  "artifacts": [],
+  "error_kind": null,
+  "backoff_count": 0,
+  "finished_at": "2026-12-18 20:52:01"
+}

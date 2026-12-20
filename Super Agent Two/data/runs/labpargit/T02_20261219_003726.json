@@ -1,0 +1,39 @@
+{
+  "task": "T02",
+  "adapter": "codex",
+  "mode": "single",
+  "api": null,
+  "executor": "codex",
+  "reviewer": null,
+  "review": null,
+  "isolation": {
+    "branch": "harness/T02_20261219_003632",
+    "worktree": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\worktrees\\labpargit\\T02_20261219_003632",
+    "original_branch": "main",
+    "merged": true,
+    "worktree_status": "A  out/p2.txt",
+    "merge_commit": "dd84b5a22bda6a7ea3a86719498474359b005c27"
+  },
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labpargit",
+  "status": "pass",
+  "usage": {
+    "input_tokens": 30485,
+    "cached_input_tokens": 28072,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 668,
+    "reasoning_output_tokens": 333
+  },
+  "lane": "doubao-turbo",
+  "attempts": 1,
+  "duration_ms": 53718,
+  "verify_cmd": "powershell -NoProfile -Command \"if ((Get-Content -Raw 'out/p2.txt').Trim() -eq 'P2') { exit 0 } else { exit 1 }\"",
+  "verify_rc": 0,
+  "events_path": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\T02_20261219_003632\\T02_20261219_003652.events.jsonl",
+  "artifacts": [],
+  "error_kind": null,
+  "backoff_count": 0,
+  "warmup_requests": 8,
+  "warmup_tokens": 20323,
+  "routed_by": "auto-files",
+  "finished_at": "2026-12-19 00:37:26"
+}

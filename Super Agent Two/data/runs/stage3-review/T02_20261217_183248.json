@@ -1,0 +1,31 @@
+{
+  "task": "T02",
+  "adapter": "api",
+  "mode": "designated",
+  "api": "doubao-lite",
+  "executor": "doubao-lite",
+  "reviewer": null,
+  "review": null,
+  "isolation": {
+    "branch": "harness/T02_20261217_183238",
+    "worktree": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\worktrees\\stage3-review\\T02_20261217_183238",
+    "original_branch": "main",
+    "merged": true,
+    "worktree_status": "A  \"Harness AI/lab/stage3-review/deliverable/isolated-note.md\"",
+    "merge_commit": "465f85b7a19109468bfeeb559effbd2a069c6f1f"
+  },
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\lab\\stage3-review",
+  "status": "pass",
+  "usage": {
+    "completion_tokens": 376,
+    "prompt_tokens": 559,
+    "total_tokens": 935,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 336
+    }
+  },
+  "finished_at": "2026-12-17 18:32:48"
+}

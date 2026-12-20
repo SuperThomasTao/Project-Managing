@@ -1,0 +1,74 @@
+---
+description: 跨项目全局 Harness 协作规范（思考AI + 执行器）。全部内容位于 Harness AI/rules/harness.mdc，项目入口与全局入口均通过 @ 引用此文件。
+---
+
+# 跨项目全局 Harness 协作规范
+
+本规范用于 Cursor 中「思考AI（brain，如 Gemini / Opus）」与「执行器（worker：Mock / Cursor CLI / 外部 API）」协同开发。它是跨项目通用的：不依赖任何单一项目业务，只约定协作协议与文件位置。源文件位于 `@Harness AI/rules/harness.mdc`。
+
+术语约定：中文统一用「思考AI」「执行 AI」；英文统一用 **brain** / **worker**。不再使用旧称。
+
+## 三份状态文件（外置记忆）
+
+所有交接走文件，不走聊天记录：
+
+| 文件 | 比喻 | 谁写 | 谁改 | 含义 |
+|------|------|------|------|------|
+| `docs/harness/SPEC.md` | 设计图纸 | 思考AI | 只读 | 目标、技术约定、涉及文件、禁止修改项、验收定义 |
+| `docs/harness/TASKS.md` | 施工派工单 | 思考AI 拆分，执行器勾选 | 执行器勾 `[x]` | 原子任务清单，每条含目标文件、步骤、Verify 命令 |
+| `docs/harness/PROGRESS.md` | 施工日志 | 执行器追加 | 执行器追加，思考AI 审查 | 日期、任务 ID、改动文件、校验输出、卡点 |
+
+**SPEC/TASKS 的关系**：SPEC 说“做什么、做成什么样”；TASKS 把 SPEC 拆成弱模型一眼就能干的原子步骤；PROGRESS 记录“真实发生了什么、哪里卡住了”。
+
+## 思考AI 职责（brain）
+
+1. 先写 `SPEC.md`，再基于 SPEC 把工作拆成原子任务写进 `TASKS.md`；每条任务必须包含唯一 ID（T01、T02…）、允许修改的文件范围、具体步骤、以及必填的 `验收` 命令。
+2. 派活时只喂执行AI 单条任务 + SPEC 约束，禁止喂整个长对话历史。可用可选字段增强交接：`正例：` / `反例：` / `技能：` / `评审：`（双模型自评审，任务里写 `<API名>` 才启用）/ `隔离：`（`on` 时在 worktree 隔离区执行、通过后自动合并）/ `执行器：`（详见 `Harness AI/README.md`「执行 AI 增强交接」一节）。
+3. 每完成一组任务，审查快照（或 git diff）与 `PROGRESS.md`，决定合并或打回。
+4. **切模型或开新对话前**：必须把结论同步到 SPEC/TASKS/PROGRESS；新对话通过 `@docs/harness/SPEC.md`、`@docs/harness/TASKS.md`、`@docs/harness/PROGRESS.md` 引用文件接力，避免上下文丢失。
+
+## 执行器职责（worker：Mock / CLI / API）
+
+1. 只读 `SPEC.md` 约束与当前一条 `TASKS.md` 任务，不修改 SPEC，不越界修改文件。
+2. 按步骤改完后，运行任务声明的 `验收` 命令；通过后在 `TASKS.md` 把对应任务改为 `[x]`，并把结果（成功/失败、输出摘要、卡点）追加到 `PROGRESS.md`。
+3. 验收失败时，先重试同一任务最多 2 次；仍失败则停止，把报错摘要写入 `PROGRESS.md`，等待思考AI 处理。
+
+## 验证门禁（硬护栏）
+
+- 未通过 `TASKS` 中声明的 `验收` 命令前，禁止将任务标记为 `[x]`。
+- 执行器改动任务涉及文件前，调度器自动在 `Harness AI/snapshots/<项目>/<任务>_<时间戳>/` 做快照；出错可用 `python scripts/run_worker.py --rollback <任务ID>`（或 `harness rollback <项目> <任务>`）一键还原。
+- 已装 git 2.56.1：`隔离：on` 的任务在独立分支 + worktree 中执行，通过后自动合并；快照仍作为二次兜底保留。
+
+## 模型切换协议（防止上下文丢失）
+
+Cursor 同一对话里切换模型会丢失部分上下文（工具调用内容被压缩、思维链不互通、自动摘要触发）。强制要求：
+
+1. 切换前：思考AI 把最新结论写进 `SPEC.md` / `TASKS.md` / `PROGRESS.md`。
+2. 新对话开场：先 `@` 引用上述三个文件，再说明“继续执行 Txx”。
+3. 不要依赖长对话里的隐含约定；所有约定必须落盘。
+
+## 接入新项目步骤
+
+1. 在目标项目建 `docs/harness/`，从 `Harness AI/state/*.template.md` 复制三份模板，按项目内容填写。
+2. 在目标项目建 `.cursor/rules/harness.mdc`，内容为一条 `@` 引用（指向本 `Harness AI/rules/harness.mdc` 的绝对路径）。
+3. 把 `Harness AI/config/.env.example` 复制为目标项目 `.env`，按需填写凭证。
+
+## 执行器后端切换（多 API 注册表）
+
+`scripts/run_worker.py` 支持 `--adapter mock|cli|api`（缺省读 `.env` 的 `WORKER_BACKEND`）：
+- `api`：**已实现并实测**——按 `config/apis.json` 多 API 注册表派工（OpenAI 兼容协议，命名/别名/fallback 兜底链/启停）。Key 写在条目 `api_key` 或 `.env` 变量；管理界面见 `Harness AI/API Management/`（或斜杠命令 `/harness_apim`）。
+- `cli`：**已实现**——调用 Cursor CLI（`agent`），无人值守 `-p --force --trust`，JSON 回执中的 `usage`（Token 用量）写入 `runs/*.json`。模型由 `.env` 的 `HARNESS_CLI_MODEL` 指定。
+- `mock`：不联网、不花钱，用于干跑闭环。
+
+P1 调度增强：`--plan [--task Txx]` 只打印派工计划不执行；任务字段 `评审：<API名>` 启用双模型自评审（验收通过 → 评审AI 复审，首行 `PASS` / `FAIL: 原因`，FAIL 原因回灌执行AI 重跑）。`--adapter` 缺省读 `.env` 的 `WORKER_BACKEND`（P1 起默认 `api`）。
+
+## 协作入口：Cursor Mode `harness` + 斜杠命令（P2）
+
+用户在 Cursor 里切到 `harness` 模式（或运行 `/harness_auto`、`/hs_auto` 等斜杠命令）时，当前选中的模型只做 **brain**：按 `modes/harness/MODE.md` 的规则选协作档并派工给 worker，自己不动手写交付物（除非用户点名 `/harness_self`）。
+
+- 协作档（默认自动档，优先单AI）：单AI → 双AI评审（一个做一个验）→ 双AI隔离（两版择优）→ brain 自己做。落在既有字段上：`执行器：` / `评审：` / `隔离：`，不新增协议、不改调度代码。
+- 项目用 `config/projects.json` 的短别名定位（`stage1`/`stage3`/`apim`…），派工永远是"一条任务一次验收"；批量=逐条串行、遇失败即停。
+- 退出模式用 `/harness_exit`（`/hs_exit`）：停止派工、恢复普通模式、交代未完成项，并提示你把输入框左下角的模式芯片（现在是 `Agent ⌄`）切回普通模式。
+- 模式定义是可移植的纯 Markdown（`modes/harness/MODE.md`），壳层只是转发：模式壳在用户级 `~/.cursor/skills/harness/SKILL.md`（跨工作区），命令壳在各工作区 `.cursor/commands/*.md`；换 Claude Code / Codex 只需按 `modes/harness/PORTING.md` 重建壳。
+
+注意：TASKS.md 的任务行必须为 `- [ ] T01 - ...`（ID 紧跟复选框，不能加粗）；`验收` 命令不要包反引号，且须在 cmd.exe 下可直接执行。用 `--adapter api` 时任务块**必须声明 `交付物：<路径>`**（API 只回文本、不写文件，由适配器落盘），否则派工直接报错——2026-12-17 在 stage1/T02 上踩过一次。

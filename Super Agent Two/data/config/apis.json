@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "default": "doubao-turbo",
+  "apis": [
+    {
+      "id": "api1",
+      "name": "doubao-lite",
+      "aliases": [
+        "豆包轻量",
+        "ark-lite"
+      ],
+      "protocol": "openai-chat",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "model": "doubao-seed-2-1-lite-260915",
+      "api_key_env": "ARK_API_KEY_2.1LITE",
+      "thinking": "enabled",
+      "timeout": 120,
+      "fallback": "doubao-turbo",
+      "enabled": true,
+      "notes": "轻量执行AI（worker），省 token 时首选（注意：注册表 default 指向 doubao-turbo）；2026-12-17 决策：思考默认全开（thinking=enabled）。fallback=调用失败时自动降级到 doubao-turbo"
+    },
+    {
+      "id": "api2",
+      "name": "doubao-turbo",
+      "aliases": [
+        "豆包增强"
+      ],
+      "protocol": "openai-chat",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "model": "doubao-seed-2-2-turbo-261215",
+      "api_key_env": "ARK_API_KEY_2.2TURBO",
+      "thinking": "enabled",
+      "timeout": 300,
+      "fallback": null,
+      "enabled": true,
+      "notes": "增强执行AI（worker），双模型评审的评审者候选：复杂推理用。thinking=enabled（2026-12-17 实测该模型不支持 auto，填 auto 报 HTTP 400）"
+    }
+  ]
+}

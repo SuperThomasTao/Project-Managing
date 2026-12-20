@@ -1,0 +1,36 @@
+{
+  "task": "T01",
+  "adapter": "codex",
+  "mode": "single",
+  "api": null,
+  "executor": "codex",
+  "reviewer": null,
+  "review": null,
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labcodex",
+  "status": "pass",
+  "usage": {
+    "input_tokens": 19533,
+    "cached_input_tokens": 0,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 287,
+    "reasoning_output_tokens": 161
+  },
+  "lane": "doubao-lite",
+  "attempts": 1,
+  "duration_ms": 23173,
+  "verify_cmd": "powershell -NoProfile -Command \"if ((Get-Content -Raw 'out/probe_ok.txt').Trim() -eq 'HARNESS-CODEX-OK') { exit 0 } else { exit 1 }\"",
+  "verify_rc": 0,
+  "events_path": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\labcodex\\T01_20261218_204023.events.jsonl",
+  "artifacts": [
+    {
+      "path": "out/probe_ok.txt",
+      "kind": "file",
+      "bytes": 21,
+      "sha256": "bfbdba283258eb42"
+    }
+  ],
+  "error_kind": null,
+  "backoff_count": 0,
+  "finished_at": "2026-12-18 20:40:46"
+}

@@ -1,0 +1,30 @@
+{
+  "task": "T01",
+  "adapter": "mock",
+  "mode": "single",
+  "api": null,
+  "executor": "mock",
+  "reviewer": null,
+  "review": null,
+  "isolation": null,
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labcodex",
+  "status": "pass",
+  "usage": null,
+  "lane": null,
+  "attempts": 1,
+  "duration_ms": 188,
+  "verify_cmd": "powershell -NoProfile -Command \"if ((Get-Content -Raw 'out/probe_ok.txt').Trim() -eq 'HARNESS-CODEX-OK') { exit 0 } else { exit 1 }\"",
+  "verify_rc": 0,
+  "events_path": null,
+  "artifacts": [
+    {
+      "path": "out/probe_ok.txt",
+      "kind": "file",
+      "bytes": 21,
+      "sha256": "bfbdba283258eb42"
+    }
+  ],
+  "error_kind": null,
+  "backoff_count": 0,
+  "finished_at": "2026-12-18 20:49:10"
+}

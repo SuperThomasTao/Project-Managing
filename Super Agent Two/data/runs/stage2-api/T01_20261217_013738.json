@@ -1,0 +1,19 @@
+{
+  "task": "T01",
+  "adapter": "api",
+  "api": "doubao-lite",
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\lab\\stage2-api",
+  "status": "pass",
+  "usage": {
+    "completion_tokens": 43,
+    "prompt_tokens": 493,
+    "total_tokens": 536,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "finished_at": "2026-12-17 01:37:38"
+}

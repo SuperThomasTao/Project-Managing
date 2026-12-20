@@ -1,0 +1,1 @@
+已创建 `out/probe_ok2.txt`，内容为 `OK2`（UTF-8，无换行）。

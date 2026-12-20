@@ -1,0 +1,18 @@
+{
+  "batch": "20261218_210710",
+  "adapter": "mock",
+  "workers": 2,
+  "lanes": [
+    null
+  ],
+  "results": [
+    {
+      "task": "T02",
+      "lane": null,
+      "status": "fail",
+      "rc": 1,
+      "tail": "[verify] 执行：powershell -NoProfile -Command \"exit 0\""
+    }
+  ],
+  "finished_at": "2026-12-18 21:07:10"
+}

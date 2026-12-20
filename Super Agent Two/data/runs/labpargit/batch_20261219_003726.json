@@ -1,0 +1,26 @@
+{
+  "batch": "20261219_003726",
+  "adapter": "auto",
+  "workers": 2,
+  "lanes": [
+    "doubao-lite",
+    "doubao-turbo"
+  ],
+  "results": [
+    {
+      "task": "T01",
+      "lane": "doubao-lite",
+      "status": "pass",
+      "rc": 0,
+      "tail": "[完成] 任务 T01 通过，记录已写入 D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\labpargit\\T01_20261219_003704.json"
+    },
+    {
+      "task": "T02",
+      "lane": "doubao-turbo",
+      "status": "pass",
+      "rc": 0,
+      "tail": "[完成] 任务 T02 通过，记录已写入 D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\labpargit\\T02_20261219_003726.json"
+    }
+  ],
+  "finished_at": "2026-12-19 00:37:26"
+}

@@ -1,0 +1,39 @@
+{
+  "task": "T01",
+  "adapter": "codex",
+  "mode": "single",
+  "api": null,
+  "executor": "codex",
+  "reviewer": null,
+  "review": null,
+  "isolation": {
+    "branch": "harness/T01_20261219_015952",
+    "worktree": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\worktrees\\labduo\\T01_20261219_015952",
+    "original_branch": "main",
+    "merged": true,
+    "worktree_status": "A  out/alpha.txt",
+    "merge_commit": "2688a6db0364d5e6485205e61426957a09434b80"
+  },
+  "project": "D:\\My File\\Cursor Project\\Project Managing\\Super Agent\\probe\\labduo",
+  "status": "pass",
+  "usage": {
+    "input_tokens": 19751,
+    "cached_input_tokens": 5176,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 159,
+    "reasoning_output_tokens": 55
+  },
+  "lane": "doubao-lite",
+  "attempts": 1,
+  "duration_ms": 29282,
+  "verify_cmd": "powershell -NoProfile -Command \"if ((Get-Content -Raw 'out/alpha.txt').Trim() -eq 'ALPHA-DOUBAO-LITE') { exit 0 } else { exit 1 }\"",
+  "verify_rc": 0,
+  "events_path": "D:\\My File\\Cursor Project\\Project Managing\\Harness AI\\runs\\T01_20261219_015952\\T01_20261219_020002.events.jsonl",
+  "artifacts": [],
+  "error_kind": null,
+  "backoff_count": 0,
+  "warmup_requests": 8,
+  "warmup_tokens": 20339,
+  "routed_by": "auto-files",
+  "finished_at": "2026-12-19 02:00:21"
+}
