@@ -1,0 +1,84 @@
+--- sent_ok=True idle=True elapsed=80s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+--- page tail ---
+11:35
+已完成
+已完成，用时 4分2秒
+sa-board 第二片完成：只改 
+sa-board\src\main.rs
+ 与 Cargo.toml（加 futures-util、webbrowser）。
+SSE：新线程用 sa_client::event_stream 持续 next()，task.update → 就地改 TaskView.state（project + task_id 尾段匹配），board.changed → dirty → 下帧置 AtomicBool 让轮询线程提前拉取（500ms 检查）；断线由 sa-client 重连。
+详情侧栏：Panel::right("detail").default_size(360.0)，点卡片（Frame interact click）设置 selected；显示标题/项目/状态/各字段/tokens/可折行验收命令/验收命令旁的「打开对话」（仅 conversation_url 存在时，调 webbrowser::open）/「拉取对话」（独立后台线程调 HubClient::turns 回传 UiMsg::Turns，侧栏按 role 渲染：reasoning 斜体灰、tool 等宽）/交付物 path+bytes+preview 前 400 字符。
+注：当前 
+/api/tasks
+ 真实数据里没有 conversation_url 字段，故该按钮默认不出现；另因接口返回的 turns 有 usage 等字段不变，未加 --smoke-sse。
+cargo build -p sa-board、cargo clippy -p sa-board -- -D warnings、cargo test -p sa-board（1 passed）均退出码 0；实起 sa-hub --port 18771 --data-root data + board GUI 存活 5 秒无 stderr，进程与端口已清理；--smoke 输出仍为 tasks=20 交付=18 进行=0 验收=0 待派=0 打回=2 health.ok=true bridge.ok=true。
+已编辑 2 个文件
++397
+-22
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-board/Cargo.toml
++2
+-0
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-board/src/main.rs
++395
+-22
+用量 4.8M tok
+11:39
+继续 `sa-hub` 第八片：**扩展接口**（桌宠和看板的反馈要用）。控制篇幅 ≈200 行。只改 `sa-hub\src\api.rs`（必要时 `sa-hub\src\events.rs` 不动）。
+## 新增 3 个端点（都走现有 token 鉴权）
+1. `POST /api/events/cursor-summary`
+   body `{"text": "..."}`
+   - `text` 缺失/空 → 400 `{"error":"text 缺失"}`
+   - 否则 `state.bus.push("cursor.summary", json!({"text": text}))`，返回 200 `{"ok":true,"seq":<该事件 seq>}`
+2. `POST /api/deliverables/feedback`
+   body `{"project":"..","task":"..","path":"..","message":".."}`
+   - `project`/`task`/`message` 任一缺失或空 → 400 `{"error":"project/task/message 缺失"}`
+   - 追加一行到 `<data_root>/reports/feedback.jsonl`（目录不存在就创建）：`{"ts": now_iso, "project", "task", "path", "message"}`，UTF-8 无 BOM
+   - 同时 `state.bus.push("deliverable.feedback", <同上对象>)`
+   - 返回 200 `{"ok":true,"line":<写入行数序号或文件字节数>}`
+3. `GET /api/agent-graph`
+   返回 `{"generated_at": now_iso, "nodes": [...], "edges": [...]}`，本轮**用任务快照推导**（真正的运行中 Agent 图后续再做）：
+   - 每个 `state == "进行"` 的 task 生成一个 node：`{"id":"<project>/<task>","parent_agent_id":null,"kind":"task","model":null,"conversation_name":"<title>","status":"进行","project":"<project>","task":"<task>","lane":...,"executor":...}`
+   - 同时为它的 `executor`（若非空）生成一个 node `{"id":"agent:<executor>","parent_agent_id":null,"kind":"agent","model":null,"conversation_name":null,"status":"运行"}`
+   - 若有 `parent_agent_id`（读 run 记录里的同名字段，没有就是 null），再加一条 edge `{"from": parent, "to": id, "kind":"spawn"}`
+   - 若 executor 节点存在，加 edge `{"from":"agent:<executor>","to":"<project>/<task>","kind":"run"}`
+   - 当前真实数据里没有“进行”的任务 → nodes/edges 可能为空数组，这是允许的
+## 测试（新增 ≥4，放 `api.rs` 的 tests 里，注意 feedback 用**临时目录**做 data_root，别污染 `data/`）
+1. `POST /api/events/cursor-summary` 空 text → 400；正常 → 200 且 `seq > 0`，且 `state.bus.replay_after(0)` 里最后一条 `type == "cursor.summary"`
+2. `POST /api/deliverables/feedback` 缺字段 → 400；正常 → 200 且临时目录出现 `reports/feedback.jsonl` 且内容是合法 JSON 行
+3. `GET /api/agent-graph` → 200 且含 `nodes`/`edges` 数组（真实数据下可为空）
+4. 三个端点都受 token 保护：无凭证 → 401
+## 约束
+- 只改 `sa-hub\src\api.rs`。不碰其它文件；不 git。提示：POST 需要 `axum` 的 `Json<T>` 提取器；`now_iso` 已在 store 里 `pub(crate)`。
+## 验收
+```
+cd "D:\My File\Cursor Project\Project Managing\Super Agent Two"
+cargo test -p sa-hub --lib
+cargo clippy -p sa-hub -- -D warnings
+```
+两条退出码 0。回复 ≤6 行。
+11:41
+已完成
+已完成，用时 1分10秒
+第八片完成，仅改 
+sa-hub\src\api.rs
+：新增 POST /api/events/cursor-summary、POST /api/deliverables/feedback、GET /api/agent-graph，三者都经过现有 token 中间件。
+cursor-summary：text 缺失或空返回 400 text 缺失，否则推 cursor.summary 并返回 {"ok":true,"seq":N}。
+feedback：校验 project/task/message 后追加一行到 
+<data_root>/reports/feedback.jsonl
+（自动建目录、UTF-8 无 BOM、加锁串行化），推 deliverable.feedback 并返回 {"ok":true,"line":<行数>}。
+agent-graph：按快照里 state=="进行" 的任务推导 task 节点 + agent:<executor> 节点及 spawn/run 边，使用 parent_agent_id（run 记录同名字段）；当前真实数据无进行任务 → 空数组。
+新增 4 个测试（共 47 passed）；cargo test -p sa-hub --lib 与 cargo clippy -p sa-hub -- -D warnings 退出码 0（仅剩 thiserror 未用依赖清单警告）；测试全部用临时目录，data\reports 未创建。
+已编辑 api.rs
++310
+-2
+用量 2.2M tok
+11:42
+发消息或创建任务, / 调用指令, @ 文件或对话
+完全权限
+DeepSeek-V4.1-Flash
+Max
+14 轮 214 步·198 tok/s
+37.4M tok·缓存命中 0%
+27%

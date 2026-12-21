@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{Query, Request, State};
+use axum::extract::{Json, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use futures_util::{stream, Stream, StreamExt};
 use serde::Serialize;
@@ -46,6 +46,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/turns", get(api_turns))
         .route("/api/diff", get(api_diff))
         .route("/api/events", get(api_events))
+        .route("/api/events/cursor-summary", post(cursor_summary))
+        .route("/api/deliverables/feedback", post(deliverable_feedback))
+        .route("/api/agent-graph", get(agent_graph))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -326,6 +329,143 @@ async fn api_events(
     )
 }
 
+/// `POST /api/events/cursor-summary`: push a `cursor.summary` event for the pet.
+async fn cursor_summary(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
+    let text = body.get("text").and_then(Value::as_str).unwrap_or("");
+    if text.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "text 缺失");
+    }
+    let event = state.bus.push("cursor.summary", json!({ "text": text }));
+    json_response(StatusCode::OK, &json!({ "ok": true, "seq": event.seq }))
+}
+
+/// Serialize appends to `reports/feedback.jsonl` within this process.
+static FEEDBACK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `POST /api/deliverables/feedback`: append one feedback line and emit it.
+async fn deliverable_feedback(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Response {
+    let field = |name: &str| {
+        body.get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    let (Some(project), Some(task), Some(message)) =
+        (field("project"), field("task"), field("message"))
+    else {
+        return json_error(StatusCode::BAD_REQUEST, "project/task/message 缺失");
+    };
+    let path = body
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let entry = json!({
+        "ts": store::now_iso(),
+        "project": project,
+        "task": task,
+        "path": path,
+        "message": message,
+    });
+    match append_feedback(&state.store, &entry) {
+        Ok(line) => {
+            state.bus.push("deliverable.feedback", entry);
+            json_response(StatusCode::OK, &json!({ "ok": true, "line": line }))
+        }
+        Err(err) => {
+            tracing::warn!(%err, "failed to append feedback");
+            json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("feedback 写入失败: {err}"),
+            )
+        }
+    }
+}
+
+/// Append `entry` as one UTF-8 JSON line; returns the resulting line count.
+fn append_feedback(store: &Store, entry: &Value) -> std::io::Result<u64> {
+    use std::io::Write;
+    let _guard = FEEDBACK_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reports = store.data_root().join("reports");
+    std::fs::create_dir_all(&reports)?;
+    let path = reports.join("feedback.jsonl");
+    let mut line = serde_json::to_vec(entry)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    line.push(b'\n');
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
+    file.write_all(&line)?;
+    let text = std::fs::read_to_string(&path)?;
+    Ok(text.lines().count() as u64)
+}
+
+/// `GET /api/agent-graph`: derive a minimal graph from currently running tasks.
+async fn agent_graph(State(state): State<Arc<AppState>>) -> Response {
+    let snapshot = state.store.build_snapshot();
+    let runs = state.store.load_runs();
+    let mut nodes: Vec<Value> = Vec::new();
+    let mut edges: Vec<Value> = Vec::new();
+    let mut seen_agents: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+
+    for task in snapshot.tasks.iter().filter(|task| task.state == "进行") {
+        let id = format!("{}/{}", task.project, task.task);
+        let parent = runs
+            .iter()
+            .find(|record| {
+                record.get("_project").and_then(Value::as_str) == Some(task.project_dir.as_str())
+                    && record.get("task").and_then(Value::as_str) == Some(task.task.as_str())
+            })
+            .and_then(|record| record.get("parent_agent_id"))
+            .and_then(Value::as_str)
+            .filter(|parent| !parent.is_empty())
+            .map(str::to_owned);
+        nodes.push(json!({
+            "id": id,
+            "parent_agent_id": parent,
+            "kind": "task",
+            "model": null,
+            "conversation_name": task.title,
+            "status": "进行",
+            "project": task.project,
+            "task": task.task,
+            "lane": task.lane,
+            "executor": task.executor,
+        }));
+        if let Some(parent) = &parent {
+            edges.push(json!({ "from": parent, "to": id, "kind": "spawn" }));
+        }
+        if let Some(executor) = task.executor.as_deref().filter(|value| !value.is_empty()) {
+            let agent_id = format!("agent:{executor}");
+            if seen_agents.insert(agent_id.clone()) {
+                nodes.push(json!({
+                    "id": agent_id,
+                    "parent_agent_id": null,
+                    "kind": "agent",
+                    "model": null,
+                    "conversation_name": null,
+                    "status": "运行",
+                }));
+            }
+            edges.push(json!({ "from": agent_id, "to": id, "kind": "run" }));
+        }
+    }
+
+    json_response(
+        StatusCode::OK,
+        &json!({
+            "generated_at": store::now_iso(),
+            "nodes": nodes,
+            "edges": edges,
+        }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,5 +694,173 @@ mod tests {
             .expect("build request");
         let response = app.clone().oneshot(request).await.expect("request infallible");
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    async fn post_json(
+        app: &Router,
+        uri: &str,
+        body: &Value,
+        bearer: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let mut builder = Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = bearer {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let request = builder
+            .body(Body::from(serde_json::to_vec(body).expect("serialize body")))
+            .expect("build request");
+        let response = app.clone().oneshot(request).await.expect("request infallible");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("collect body")
+            .to_bytes();
+        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, value)
+    }
+
+    fn temp_app(tag: &str) -> (Router, Arc<AppState>, PathBuf) {
+        let root = std::env::temp_dir().join(format!("sa-hub-api-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create temp data root");
+        let bus = Arc::new(EventBus::new());
+        let state = Arc::new(AppState {
+            store: Store::new(&root),
+            token: None,
+            bus,
+            bridge_url: "http://127.0.0.1:1".to_owned(),
+        });
+        (router(state.clone()), state, root)
+    }
+
+    #[tokio::test]
+    async fn cursor_summary_validates_and_pushes_event() {
+        let bus = Arc::new(EventBus::new());
+        let app = app_with_bus(None, bus.clone());
+        let (status, body) = post_json(&app, "/api/events/cursor-summary", &json!({}), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "text 缺失");
+        let (status, _) = post_json(
+            &app,
+            "/api/events/cursor-summary",
+            &json!({"text": ""}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, body) = post_json(
+            &app,
+            "/api/events/cursor-summary",
+            &json!({"text": "正在整理任务"}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert!(body["seq"].as_u64().is_some_and(|seq| seq > 0));
+        let replayed = bus.replay_after(0);
+        let last = replayed.last().expect("replayed event");
+        assert_eq!(last.kind, "cursor.summary");
+        assert_eq!(last.data["text"], "正在整理任务");
+    }
+
+    #[tokio::test]
+    async fn feedback_appends_jsonl_in_temp_root() {
+        let (app, state, root) = temp_app("feedback");
+        let (status, _) = post_json(
+            &app,
+            "/api/deliverables/feedback",
+            &json!({"project": "p1", "task": "T01"}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let entry = json!({
+            "project": "p1",
+            "task": "T01",
+            "path": "out/a.txt",
+            "message": "看起来不错"
+        });
+        let (status, body) = post_json(&app, "/api/deliverables/feedback", &entry, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["line"], 1);
+
+        let file = root.join("reports").join("feedback.jsonl");
+        let content = std::fs::read_to_string(&file).expect("feedback file exists");
+        assert_eq!(content.lines().count(), 1);
+        let parsed: Value = serde_json::from_str(content.trim()).expect("valid JSON line");
+        assert_eq!(parsed["project"], "p1");
+        assert_eq!(parsed["task"], "T01");
+        assert_eq!(parsed["path"], "out/a.txt");
+        assert_eq!(parsed["message"], "看起来不错");
+        assert!(parsed["ts"].as_str().is_some_and(|ts| !ts.is_empty()));
+        assert!(!content.as_bytes().starts_with(&[0xEF, 0xBB, 0xBF]));
+        let bus_events = state.bus.replay_after(0);
+        assert!(bus_events.iter().any(|event| event.kind == "deliverable.feedback"));
+
+        let (_, second) = post_json(&app, "/api/deliverables/feedback", &entry, None).await;
+        assert_eq!(second["line"], 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn agent_graph_returns_arrays() {
+        let (status, _, body) = get_json(&app(None), "/api/agent-graph", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["nodes"].is_array());
+        assert!(body["edges"].is_array());
+        assert!(body["generated_at"].is_string());
+        for node in body["nodes"].as_array().expect("nodes array") {
+            assert!(node.get("id").is_some());
+            assert!(node.get("kind").is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn extension_endpoints_require_token() {
+        let root = std::env::temp_dir().join(format!(
+            "sa-hub-api-token-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create temp data root");
+        let state = Arc::new(AppState {
+            store: Store::new(&root),
+            token: Some("secret".to_owned()),
+            bus: Arc::new(EventBus::new()),
+            bridge_url: "http://127.0.0.1:1".to_owned(),
+        });
+        let app = router(state);
+        let summary = json!({"text": "hi"});
+        let feedback = json!({"project": "p1", "task": "T01", "path": "", "message": "m"});
+        assert_eq!(
+            post_json(&app, "/api/events/cursor-summary", &summary, None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            post_json(&app, "/api/deliverables/feedback", &feedback, None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            get_json(&app, "/api/agent-graph", None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            post_json(&app, "/api/events/cursor-summary", &summary, Some("secret")).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            get_json(&app, "/api/agent-graph", Some("secret")).await.0,
+            StatusCode::OK
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
