@@ -392,7 +392,7 @@ impl Store {
 }
 
 /// Local time as ISO-8601 with second precision, e.g. `2026-12-21T10:50:00+08:00`.
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     Local::now().to_rfc3339_opts(SecondsFormat::Secs, false)
 }
 
