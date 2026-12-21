@@ -1,0 +1,84 @@
+--- sent_ok=True idle=True elapsed=200s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+--- page tail ---
+  - `workers`：`workers|worker_count|concurrency|parallel`；字符串纯数字转数字
+  - `batch_id`：`batch_id|batch|id|run_id` 第一个非空，否则去掉文件名前缀 `batch_` 与扩展名
+  - `adapter`：`adapter|executor|engine|runner`
+  - `pass_count` / `fail_count`：在 `raw`、`raw.summary`、`raw.stats`、`raw.counts` 里依次找同义键（pass: `pass_count|passed_count|passed|pass|ok_count|success_count|succeeded`；fail: `fail_count|failed_count|failed|fail|error_count|errors`），取第一个数字（跳过 bool，纯数字字符串可转）；都找不到则按 tasks.status 属于 {pass,passed,ok,success,succeeded} / {fail,failed,error,errored} 计数
+  - `raw_path` = 该 batch 文件的绝对路径字符串
+- `sa_proto::Batch` 现有字段类型：`adapter: Option<Value>`, `workers: Option<Value>`, `lanes: Vec<Value>`, `tasks: Vec<sa_proto::BatchTask>`, `pass_count: u64`, `fail_count: u64` —— 用法要与之匹配（workers 数字就写成 `Value::from(n)`）。
+## 2) 新建 `Super Agent Two\sa-hub\src\turns.rs`
+```rust
+pub const DEFAULT_LIMIT: usize = 500;
+pub fn load_turns(record: &serde_json::Map<String, Value>, limit: usize) -> Value;
+```
+返回 JSON（`serde_json::json!`）形状严格等于旧实现：
+`{ "task", "project", "events_path", "exists": bool, "turns": [ {"role","text","exit_code"} ], "unknown_count": n, "usage": value|null }`
+- `events_path` 空/缺失或文件不存在 → `exists=false`，turns 空，未知计数 0，直接返回（不读文件）
+- 逐行读 JSONL：
+  - 解析失败或不是对象 → `unknown_count += 1`
+  - `type == "turn.completed"`：若含 `usage` 字段就记住（最后一个生效），**不产生 turn**
+  - `type != "item.completed"` → 跳过（不计数）
+  - `item` 不是对象 → `unknown_count += 1`
+  - `item.type`：
+    - `agent_message` → `{role:"assistant", text: text(item.text), exit_code: null}`
+    - `reasoning` → `{role:"reasoning", text: 前 2000 字符, exit_code: null}`
+    - `command_execution` → `{role:"tool", text: item.command 非空则用它，否则原始行前 200 字符, exit_code: 整数或 null}`
+    - `error` → `{role:"tool", text: item.message, exit_code: null}`
+    - 其它 item.type → 什么都不加（也不计数，与旧实现一致）
+  - `text(value)` 规则：null→""；字符串原样；其它 → `serde_json::to_string`（不转义中文，用 `serde_json::to_string` 即可，其输出是 UTF-8 原文）
+- 截断：`limit > 0` 时保留**最后** `limit` 条；`limit == 0` → 空 vec
+## 3) `lib.rs` 加 `pub mod batch; pub mod turns;`
+## 4) 测试
+batch.rs：
+1. 真实数据 `load_batches(&store, None, 50)` 长度 == **7**，且 mtime 降序（用 `raw_path` 的 mtime 比较或直接比较相邻 `generated_at` 不要求）
+2. 每个 batch 字段齐全（`project/file/batch_id/lanes/tasks/pass_count/fail_count/raw_path` 可读），`raw_path` 以 `.json` 结尾
+3. `load_batches(Some("labduo"), 50)` 全部 `project=="labduo"` 且非空
+4. `load_batches(Some("no-such-project"))` 和 `load_batches(Some(".."))` 都为空
+5. `normalize_batch` 单测：手写一个 `json!`（含 `summary.passed=2`、`results` 数组含非对象元素、`lanes` 缺失、`generated_at` 为毫秒时间戳）断言 batch_id/pass_count/lanes/时间字符串
+turns.rs（用 `std::env::temp_dir()` 造 JSONL 文件，测完删）：
+6. 完整用例：2 个 `item.completed`（agent_message + command_execution，带 exit_code）+ 1 个 `turn.completed`（带 usage）+ 1 行坏 JSON + 1 行 `{"type":"other"}` → turns 长度 2、unknown_count==1、usage 非空
+7. `limit=1` 只留最后一条；`limit=0` 为空
+8. `events_path` 不存在 → `exists==false`
+## 约束
+- 只允许新建 `sa-hub\src\batch.rs`、`sa-hub\src\turns.rs`，修改 `sa-hub\src\lib.rs`（加 mod）。不碰 store.rs（本轮）、其它 crate、其它目录；不 git；不 unwrap IO。
+## 验收
+```
+cd "D:\My File\Cursor Project\Project Managing\Super Agent Two"
+cargo test -p sa-hub --lib
+cargo clippy -p sa-hub -- -D warnings
+```
+两条退出码 0。回复 ≤8 行；如果有与旧实现不一致的地方，明确列出。
+10:58
+已完成
+已完成，用时 3分9秒
+第三片完成：新建 
+sa-hub\src\batch.rs
+（load_batches、normalize_batch，4 个测试）与 
+sa-hub\src\turns.rs
+（DEFAULT_LIMIT、load_turns，3 个测试），
+lib.rs
+ 注册两个模块。cargo test -p sa-hub --lib → 18 passed；cargo clippy -p sa-hub -- -D warnings → 退出码 0。
+与旧实现的细微差异：turns 中非字符串 text 用 serde_json::to_string（无空格），旧 json.dumps 带 ", " 空格；normalize_batch 的负计数被夹为 0（u64 字段），非对象 task 元素的数组字符串按 JSON 输出而非 Python str()；project_paths 第 2 片遗留的 load_batches(Some("")) 按旧逻辑视同 None。
+已编辑 3 个文件
++640
+-0
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/batch.rs
++420
+-0
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/lib.rs
++2
+-0
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/turns.rs
++218
+-0
+用量 2.3M tok
+11:01
+发消息或创建任务, / 调用指令, @ 文件或对话
+完全权限
+DeepSeek-V4.1-Flash
+Max
+7 轮 82 步·193 tok/s
+9.1M tok·缓存命中 0%
+15%
