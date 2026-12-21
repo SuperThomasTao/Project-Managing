@@ -59,6 +59,29 @@ async fn main() {
         None => default_data_root(),
     };
 
+    if cli.list_apis {
+        let store = Store::new(&data_root);
+        let default = store
+            .load_apis()
+            .ok()
+            .and_then(|file| file.default)
+            .unwrap_or_else(|| "-".to_owned());
+        match store.list_apis_rows() {
+            Ok(rows) => {
+                println!("data root: {}", data_root.display());
+                println!("default: {default}");
+                for row in rows {
+                    println!("{row}");
+                }
+                return;
+            }
+            Err(err) => {
+                eprintln!("sa-hub: cannot read apis.json: {err:#}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     let store = Arc::new(Store::new(&data_root));
     let bus = Arc::new(EventBus::new());
     let runner = Runner::with_lanes_timeout(

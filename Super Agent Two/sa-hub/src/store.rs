@@ -50,6 +50,44 @@ impl Store {
         self.data_root.join("config").join("projects.json")
     }
 
+    pub fn apis_json_path(&self) -> PathBuf {
+        self.data_root.join("config").join("apis.json")
+    }
+
+    /// Model registry from `config/apis.json` (missing file → empty registry).
+    pub fn load_apis(&self) -> anyhow::Result<sa_proto::ApisFile> {
+        let path = self.apis_json_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(sa_proto::ApisFile::default())
+            }
+            Err(err) => {
+                return Err(anyhow::anyhow!("read {}: {err}", path.display()));
+            }
+        };
+        serde_json::from_str(&text).map_err(|err| anyhow::anyhow!("parse {}: {err}", path.display()))
+    }
+
+    /// Human readable rows for `--list-apis` (same shape as the old harness output).
+    pub fn list_apis_rows(&self) -> anyhow::Result<Vec<String>> {
+        let file = self.load_apis()?;
+        let mut rows = Vec::new();
+        for entry in &file.apis {
+            let model = entry
+                .extra
+                .get("model")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("-");
+            let fallback = entry.fallback.as_deref().unwrap_or("-");
+            rows.push(format!(
+                "{}\t{}\tenabled={}\tmodel={}\tfallback={}",
+                entry.id, entry.name, entry.enabled, model, fallback
+            ));
+        }
+        Ok(rows)
+    }
+
     /// Every task run record under `runs/<project_dir>/*.json`.
     ///
     /// Only subdirectories of `runs/` are scanned; files at the `runs/` root,
@@ -543,6 +581,34 @@ mod tests {
 
     fn store() -> Store {
         Store::new(data_root())
+    }
+
+    #[test]
+    fn load_apis_reads_registry_and_rows() {
+        let store = store();
+        let file = store.load_apis().expect("apis.json parses");
+        assert_eq!(file.default.as_deref(), Some("doubao-turbo"));
+        assert_eq!(file.apis.len(), 2);
+        assert_eq!(file.apis[0].id, "api1");
+        assert_eq!(file.apis[0].name, "doubao-lite");
+        let rows = store.list_apis_rows().expect("rows");
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].contains("doubao-lite"), "{:?}", rows);
+        assert!(rows[0].contains("fallback=doubao-turbo"), "{:?}", rows);
+        assert!(rows[0].contains("model=doubao-seed-2-1-lite-260915"), "{:?}", rows);
+    }
+
+    #[test]
+    fn load_apis_missing_file_is_empty() {
+        let root = std::env::temp_dir().join(format!("sa-hub-apis-missing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("temp root");
+        let store = Store::new(&root);
+        let file = store.load_apis().expect("missing apis.json is fine");
+        assert!(file.apis.is_empty());
+        assert!(file.default.is_none());
+        assert!(store.list_apis_rows().expect("rows").is_empty());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -104,6 +104,10 @@ pub struct Cli {
     /// Per-attempt timeout in seconds for executable lanes (default 1800).
     #[arg(long, default_value_t = 1800)]
     pub task_timeout: u64,
+
+    /// Print the `config/apis.json` registry and exit (no server).
+    #[arg(long)]
+    pub list_apis: bool,
 }
 
 /// Default `dsh_call.py` path: `<CARGO_MANIFEST_DIR>/../../Super Agent/dsh/dsh_call.py`.

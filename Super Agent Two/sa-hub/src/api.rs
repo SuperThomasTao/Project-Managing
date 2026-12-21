@@ -51,6 +51,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/events/cursor-summary", post(cursor_summary))
         .route("/api/deliverables/feedback", post(deliverable_feedback))
         .route("/api/agent-graph", get(agent_graph))
+        .route("/api/apis", get(apis))
         .route("/api/tasks/run", post(tasks_run))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(
@@ -205,6 +206,24 @@ async fn tasks(State(state): State<Arc<AppState>>) -> Response {
 
 async fn deliverables(State(state): State<Arc<AppState>>) -> Response {
     json_response(StatusCode::OK, &state.store.build_deliverables())
+}
+
+/// `GET /api/apis` — model registry from `config/apis.json`, plus any load error.
+async fn apis(State(state): State<Arc<AppState>>) -> Response {
+    let payload = match state.store.load_apis() {
+        Ok(file) => serde_json::json!({
+            "generated_at": crate::store::now_iso(),
+            "default": file.default,
+            "apis": file.apis,
+        }),
+        Err(err) => serde_json::json!({
+            "generated_at": crate::store::now_iso(),
+            "default": serde_json::Value::Null,
+            "apis": Vec::<serde_json::Value>::new(),
+            "error": format!("{err:#}"),
+        }),
+    };
+    json_response(StatusCode::OK, &payload)
 }
 
 async fn runs(
@@ -666,6 +685,22 @@ mod tests {
             .is_some_and(|value| value.starts_with("text/html")));
         assert!(html.contains("<h1>Super Agent Two Hub</h1>"));
         assert!(html.contains("当前任务数"));
+    }
+
+    #[tokio::test]
+    async fn apis_endpoint_lists_registry_and_is_token_gated() {
+        let open = app(None);
+        let (status, _, body) = get_json(&open, "/api/apis", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["default"], "doubao-turbo");
+        assert_eq!(body["apis"].as_array().expect("apis").len(), 2);
+
+        let guarded = app(Some("secret"));
+        let (status, _, _) = get_json(&guarded, "/api/apis", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _, body) = get_json(&guarded, "/api/apis", Some("secret")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["apis"].as_array().expect("apis").len(), 2);
     }
 
     #[tokio::test]
