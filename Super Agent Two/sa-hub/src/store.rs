@@ -116,8 +116,12 @@ impl Store {
     /// Alias -> absolute, existing directory.
     ///
     /// 1. `config/projects.json` (`projects[]`), relative paths anchored at the
-    ///    data root; 2. `<data_root>/lab/<runs subdir name>`; 3. an absolute,
-    ///    existing `project` field in a run record, aliased by its final segment.
+    ///    data root; 2. `<data_root>/lab/<runs subdir name>`, or a project
+    ///    directory directly under the data root with that name (e.g.
+    ///    `API Management`), keyed by that directory name even when another
+    ///    alias already points at the same directory; 3. an absolute, existing
+    ///    `project` field in a run record, but only when it canonicalizes
+    ///    inside the data root.
     pub fn project_paths(&self) -> BTreeMap<String, PathBuf> {
         let mut found: BTreeMap<String, PathBuf> = BTreeMap::new();
         let mut seen: Vec<PathBuf> = Vec::new();
@@ -166,18 +170,22 @@ impl Store {
                 if found.contains_key(&name) {
                     continue;
                 }
-                let Some(abs) = existing_dir(&self.data_root.join("lab").join(&name)) else {
+                let rooted = existing_dir(&self.data_root.join("lab").join(&name))
+                    .or_else(|| existing_dir(&self.data_root.join(&name)));
+                let Some(abs) = rooted else {
                     continue;
                 };
-                let canon = canonical_key(&abs);
-                if seen.contains(&canon) {
-                    continue;
-                }
-                seen.push(canon);
+                seen.push(canonical_key(&abs));
                 found.insert(name, abs);
             }
         }
 
+        // Step 3: only runs whose `project` points inside the data root are
+        // trusted as project directories; machine-local paths outside it are
+        // ignored (canonical comparison also neutralizes `..` and symlinks).
+        let root_key = fs::canonicalize(&self.data_root)
+            .or_else(|_| std::path::absolute(&self.data_root))
+            .unwrap_or_else(|_| self.data_root.clone());
         for record in self.load_runs() {
             let raw = text_of(&record, "project").trim();
             let path = PathBuf::from(raw);
@@ -187,13 +195,16 @@ impl Store {
             let Some(abs) = existing_dir(&path) else {
                 continue;
             };
+            let canon = canonical_key(&abs);
+            if !canon.starts_with(&root_key) {
+                continue;
+            }
             let Some(alias) = abs.file_name().map(|name| name.to_string_lossy().into_owned()) else {
                 continue;
             };
             if alias.is_empty() || found.contains_key(&alias) {
                 continue;
             }
-            let canon = canonical_key(&abs);
             if seen.contains(&canon) {
                 continue;
             }
@@ -464,7 +475,7 @@ fn existing_dir(path: &Path) -> Option<PathBuf> {
     if !path.is_dir() {
         return None;
     }
-    let absolute = std::path::absolute(path).ok()?;
+    let absolute = fs::canonicalize(path).ok()?;
     absolute.is_dir().then_some(absolute)
 }
 
@@ -562,6 +573,15 @@ mod tests {
             assert!(path.is_dir(), "{name} -> {}", path.display());
         }
         assert!(paths.values().all(|path| path.is_dir()));
+        let root = fs::canonicalize(data_root()).expect("canonical data root");
+        assert!(
+            paths.values().all(|path| path.starts_with(&root)),
+            "project_paths escaped the data root: {paths:#?}"
+        );
+        assert!(!paths.contains_key("labcodex"));
+        assert_eq!(paths.len(), 10, "unexpected aliases: {paths:?}");
+        assert_eq!(paths.get("stage1-sample"), paths.get("stage1"));
+        assert_eq!(paths.get("API Management"), paths.get("apim"));
     }
 
     #[test]
@@ -634,21 +654,12 @@ mod tests {
     }
 
     #[test]
-    fn build_deliverables_real_data_uses_existing_artifact_files() {
-        // Contrary to the brief, data/runs/<project>/*.json does contain
-        // artifacts, and step 3 of project_paths reaches the old probe
-        // projects on this machine, so previews are non-empty.
+    fn build_deliverables_real_data_is_empty() {
+        // runs contain artifacts, but after project_paths was tightened to the
+        // data root the probe dirs that carry them are not projects here;
+        // every remaining data-root project has no artifacts, so items is empty.
         let deliverables = store().build_deliverables();
-        assert_eq!(deliverables.items.len(), 4);
-        assert!(deliverables.items.iter().all(|item| !item.preview.is_empty()));
-        let mut projects: Vec<&str> = deliverables
-            .items
-            .iter()
-            .map(|item| item.project.as_str())
-            .collect();
-        projects.sort_unstable();
-        projects.dedup();
-        assert_eq!(projects, ["labcodex", "labcompare", "labpargit"]);
+        assert!(deliverables.items.is_empty(), "{:#?}", deliverables.items);
         assert!(!deliverables.generated_at.is_empty());
     }
 
