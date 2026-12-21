@@ -1,0 +1,19 @@
+[package]
+name = "sa-board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sa-board"
+path = "src/main.rs"
+
+[dependencies]
+sa-client = { path = "../sa-client" }
+sa-proto = { path = "../sa-proto" }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
+clap = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+anyhow = { workspace = true }

@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "2"
-members = ["sa-proto", "sa-client", "sa-hub"]
+members = ["sa-proto", "sa-client", "sa-hub", "sa-board"]
 
 [workspace.package]
 version = "0.1.0"
