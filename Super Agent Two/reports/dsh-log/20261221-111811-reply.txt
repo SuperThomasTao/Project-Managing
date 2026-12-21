@@ -1,0 +1,84 @@
+--- sent_ok=True idle=True elapsed=170s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+--- page tail ---
+- 第一次只记录不发事件；之后签名变了才发：
+  - 先 `let snap = store.build_snapshot();`
+  - 推 `board.changed`，data = `{"counts": {"待派":n,"进行":n,"验收":n,"交付":n,"打回":n}, "tasks": 总数}`
+  - 再对每个 task 推 `task.update`，data = `{"task_id": "<project>/<task>", "project", "status"(=state), "lane", "executor", "attempts", "finished_at"}`（None 用 null）
+  - 签名计算/构建出错 → 推 `hub.error`，data = `{"message": "..."}`，不要让任务退出
+- 测试（≥2）：`signature` 对同一份数据两次调用结果相同；在临时目录造一个 `runs/p1/a.json`，改动 mtime 后签名变化（用 `filetime`? 不需要——直接改文件内容再 `fs::write` 并 sleep 1.1s 让 mtime 变；或者写新文件 `b.json` 使文件数变化，**用后者更稳**）
+## 2) 改 `sa-hub\src\api.rs` 的 `/api/health`
+- `AppState` 加 `pub bridge_url: String`
+- `/api/health` 返回加 `bridge` 字段：用 `reqwest::Client` 请求 `{bridge_url}/health`，超时 1.5s：
+  - 成功且 JSON 可解析 → `{"ok": true, "model": <该 JSON 的 model 字段>, "key_present": <该 JSON 的 key_present 字段>}`（缺的字段用 null）
+  - 失败 → `{"ok": false, "model": null, "key_present": null}`
+- 已有测试构造 `AppState` 的地方补 `bridge_url: "http://127.0.0.1:1".into()`（这样测试里 bridge 必然是 false，不会真连网）
+## 3) 重写 `sa-hub\src\main.rs`
+用 `clap` 解析：
+- `--data-root <PATH>` 默认：`CARGO_MANIFEST_DIR/../data`（`env!("CARGO_MANIFEST_DIR")` 拼接），命令行给的相对路径按当前工作目录解析
+- `--bind <IP>` 默认 `127.0.0.1`
+- `--port <u16>` 默认 `8771`
+- `--token <STR>` 可选
+- `--allow-insecure-no-token` 标志（默认 false）
+- `--bridge-url <URL>` 默认 `http://127.0.0.1:8788`
+启动逻辑（`#[tokio::main]`）：
+1. 解析 bind 为 `IpAddr`；若**不是** loopback（`!ip.is_loopback()`）且 `token` 为 None 且没给 `--allow-insecure-no-token` → 打印错误并 `std::process::exit(2)`
+2. 初始化 `tracing_subscriber`（`EnvFilter`，默认 info）
+3. 构造 `Arc<AppState>`（store/token/bus/bridge_url），`watcher::spawn`
+4. `tokio::net::TcpListener::bind((ip, port))`，绑定失败打印清晰错误（含端口）并 exit 1
+5. 打印 `sa-hub listening on http://{ip}:{port}  data={data_root}  token={yes/no}`
+6. `axum::serve(listener, router).await`
+- `lib.rs` 加 `pub mod watcher;`
+## 约束
+- 只允许：新建 `sa-hub\src\watcher.rs`、改 `sa-hub\src\main.rs`、`sa-hub\src\api.rs`、`sa-hub\src\lib.rs`。不碰其它 crate/目录；不 git。
+## 验收
+```
+cd "D:\My File\Cursor Project\Project Managing\Super Agent Two"
+cargo test -p sa-hub --lib
+cargo clippy -p sa-hub -- -D warnings
+cargo build -p sa-hub
+```
+三条退出码 0。另外**真跑一次**（后台起服务 5 秒，用 `curl.exe` 或 PowerShell `Invoke-WebRequest` 打 `/api/health` 与 `/api/tasks`，贴出 `/api/health` 的返回 JSON），然后结束该进程。回复 ≤10 行。
+11:18
+已完成
+已完成，用时 2分42秒
+第七片完成（sa-hub 收尾）：新建 
+sa-hub\src\watcher.rs
+（spawn/signature，2 秒 interval，首次只记录基线；变更后推 board.changed + 每任务 task.update，异常推 hub.error，3 个测试）；改 api.rs（AppState.bridge_url、
+/api/health
+ 增加 bridge，1.5s 超时失败降级为 ok:false + null）、重写 
+main.rs
+（clap 全参数、非回环无 token 拒绝 exit 2、watcher 启动、listener + axum::serve）、
+lib.rs
+ 加 pub mod watcher。
+cargo test -p sa-hub --lib → 43 passed，退出码 0；cargo clippy -p sa-hub -- -D warnings → 0（仅剩 thiserror unused-dependency 清单警告）；cargo build -p sa-hub → 0
+实跑 sa-hub.exe --port 18771 后请求：
+/api/health
+ → 200 {"bridge":{"key_present":true,"model":"deepseek-v4-1-flash-261214","ok":true},"ok":true,"seq":0,"storage":"file","token":false,"version":"0.1.0"}；
+/api/tasks
+ → 200，runs_total=32、tasks=20（首条 API Management/T01，状态 交付）。进程已结束，端口已关。
+已编辑 4 个文件
++348
+-11
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/api.rs
++37
+-0
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/lib.rs
++1
+-0
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/main.rs
++81
+-11
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/watcher.rs
++229
+-0
+用量 3.4M tok
+11:20
+发消息或创建任务, / 调用指令, @ 文件或对话
+完全权限
+DeepSeek-V4.1-Flash
+Max
+11 轮 153 步·194 tok/s
+22.2M tok·缓存命中 0%
+21%

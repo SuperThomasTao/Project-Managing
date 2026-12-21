@@ -31,6 +31,7 @@ pub struct AppState {
     pub store: Store,
     pub token: Option<String>,
     pub bus: Arc<EventBus>,
+    pub bridge_url: String,
 }
 
 /// Build the axum router: public `/` + `/api/health`, everything else token-gated.
@@ -150,14 +151,46 @@ async fn index(State(state): State<Arc<AppState>>) -> Response {
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Response {
+    let bridge = bridge_health(&state.bridge_url).await;
     let payload = json!({
         "ok": true,
         "seq": state.bus.seq(),
         "storage": "file",
         "token": state.token.is_some(),
         "version": env!("CARGO_PKG_VERSION"),
+        "bridge": bridge,
     });
     json_response(StatusCode::OK, &payload)
+}
+
+const BRIDGE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// Probe the model bridge's `/health`; never fails the hub health response.
+async fn bridge_health(bridge_url: &str) -> Value {
+    let url = format!("{}/health", bridge_url.trim_end_matches('/'));
+    let probe = async {
+        let response = reqwest::Client::new().get(&url).send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        response.json::<Value>().await.ok()
+    };
+    let ok_bridge = match tokio::time::timeout(BRIDGE_TIMEOUT, probe).await {
+        Ok(Some(value)) => value,
+        Ok(None) => Value::Null,
+        Err(_) => {
+            tracing::debug!(%url, "bridge health probe timed out");
+            Value::Null
+        }
+    };
+    match ok_bridge {
+        Value::Null => json!({ "ok": false, "model": null, "key_present": null }),
+        parsed => json!({
+            "ok": true,
+            "model": parsed.get("model").cloned().unwrap_or(Value::Null),
+            "key_present": parsed.get("key_present").cloned().unwrap_or(Value::Null),
+        }),
+    }
 }
 
 async fn tasks(State(state): State<Arc<AppState>>) -> Response {
@@ -310,6 +343,7 @@ mod tests {
             store: Store::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data")),
             token: token.map(str::to_owned),
             bus,
+            bridge_url: "http://127.0.0.1:1".to_owned(),
         }))
     }
 
@@ -346,6 +380,9 @@ mod tests {
         assert_eq!(body["storage"], "file");
         assert_eq!(body["seq"], 0);
         assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(body["bridge"]["ok"], false);
+        assert!(body["bridge"]["model"].is_null());
+        assert!(body["bridge"]["key_present"].is_null());
         assert_eq!(
             headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
             Some(JSON_CONTENT_TYPE)

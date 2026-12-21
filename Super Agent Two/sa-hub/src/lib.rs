@@ -6,3 +6,4 @@ pub mod diff;
 pub mod events;
 pub mod store;
 pub mod turns;
+pub mod watcher;
