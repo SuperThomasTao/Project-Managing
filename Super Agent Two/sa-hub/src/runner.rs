@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clap::Parser;
 use sa_proto::Artifact;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
@@ -34,6 +35,128 @@ pub struct LaneConfig {
     pub program: String,
     pub args: Vec<String>,
     pub max_parallel: usize,
+}
+
+/// Command-line configuration for `sa-hub`.
+#[derive(Debug, Parser)]
+#[command(name = "sa-hub", version, about = "Super Agent Two hub")]
+pub struct Cli {
+    /// Data root containing runs/, config/projects.json and lab/.
+    #[arg(long)]
+    pub data_root: Option<PathBuf>,
+
+    /// IP address to bind.
+    #[arg(long, default_value = "127.0.0.1")]
+    pub bind: String,
+
+    /// Port to bind.
+    #[arg(long, default_value_t = 8771)]
+    pub port: u16,
+
+    /// Optional bearer token for the API.
+    #[arg(long)]
+    pub token: Option<String>,
+
+    /// Allow binding a non-loopback address without a token.
+    #[arg(long)]
+    pub allow_insecure_no_token: bool,
+
+    /// Base URL of the model bridge whose /health is reported by /api/health.
+    #[arg(long, default_value = "http://127.0.0.1:8788")]
+    pub bridge_url: String,
+
+    /// Maximum number of runs executing at the same time.
+    #[arg(long, default_value_t = 2)]
+    pub max_parallel: usize,
+
+    /// Lanes as `name:max_parallel[,name:max_parallel...]` (default
+    /// `mock:<--max-parallel>`). `mock` is the deterministic mock lane; a lane
+    /// named `dsh` uses `--dsh-cmd` / `--dsh-args`; every other lane is an
+    /// executable lane using `--lane-cmd` / `--lane-args` (with `{task}`
+    /// replaced by the lane name). Unknown lane names in POST /api/tasks/run
+    /// fall back to the first lane.
+    #[arg(long)]
+    pub lanes: Option<String>,
+
+    /// Program executed by non-mock, non-dsh lanes. Required when `--lanes`
+    /// names any lane other than `mock` / `dsh`.
+    #[arg(long)]
+    pub lane_cmd: Option<String>,
+
+    /// Args template for non-mock, non-dsh lanes. Segments are separated by
+    /// `|` so a `{prompt}` segment may contain spaces, e.g.
+    /// `run|--dir|{project_dir}|{prompt}`; without `|` it is split on
+    /// whitespace. Placeholders: {prompt} {project_dir} {task} {task_id};
+    /// `{task}` is replaced by the lane name when the lane is built.
+    #[arg(long, default_value = "{prompt}")]
+    pub lane_args: String,
+
+    /// Program executed by the `dsh` lane (default `python`).
+    #[arg(long, default_value = "python")]
+    pub dsh_cmd: String,
+
+    /// Args template for the `dsh` lane. `|` separates segments, so a basic
+    /// `{prompt}` arg may contain spaces. Placeholders: {prompt} {project_dir}
+    /// {task} {task_id}. Default: `<dsh_call.py>|--timeout|600|{prompt}`.
+    #[arg(long, default_value_t = default_dsh_args())]
+    pub dsh_args: String,
+
+    /// Per-attempt timeout in seconds for executable lanes (default 1800).
+    #[arg(long, default_value_t = 1800)]
+    pub task_timeout: u64,
+}
+
+/// Default `dsh_call.py` path: `<CARGO_MANIFEST_DIR>/../../Super Agent/dsh/dsh_call.py`.
+/// Canonicalized when the file exists, otherwise the plain joined path.
+pub fn default_dsh_call_path() -> PathBuf {
+    let joined = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Super Agent/dsh/dsh_call.py");
+    match fs::canonicalize(&joined) {
+        Ok(resolved) => PathBuf::from(plain_path(&resolved)),
+        Err(_) => joined,
+    }
+}
+
+/// Default argument template for the `dsh` lane.
+pub fn default_dsh_args() -> String {
+    format!(
+        "{}|--timeout|600|{{prompt}}",
+        default_dsh_call_path().display()
+    )
+}
+
+impl Cli {
+    /// Expand `--lanes` into lane configs, applying `--dsh-*` to the `dsh`
+    /// lane and `--lane-*` to the other executable lanes.
+    pub fn lane_configs(&self) -> anyhow::Result<Vec<LaneConfig>> {
+        let spec = self
+            .lanes
+            .clone()
+            .unwrap_or_else(|| format!("mock:{}", self.max_parallel.max(1)));
+        let mut lanes = parse_lanes(&spec)?;
+        let lane_args = split_template_args(&self.lane_args);
+        for lane in &mut lanes {
+            if lane.name == "mock" {
+                continue;
+            }
+            if lane.name == "dsh" {
+                lane.program = self.dsh_cmd.clone();
+                lane.args = split_template_args(&self.dsh_args);
+            } else {
+                let program = self.lane_cmd.clone().ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "lane {:?} needs --lane-cmd (only `mock` and `dsh` lanes are built in)",
+                        lane.name
+                    )
+                })?;
+                lane.program = program;
+                lane.args = lane_args
+                    .iter()
+                    .map(|arg| arg.replace("{task}", &lane.name))
+                    .collect();
+            }
+        }
+        Ok(lanes)
+    }
 }
 
 /// Per-lane circuit-breaker state.
@@ -535,7 +658,7 @@ async fn run_acceptance(command_line: &str, project_dir: &Path) -> (i32, String)
     (output.status.code().unwrap_or(-1), text)
 }
 
-/// Parse `--lanes "mock:2,codex:1"`; every entry needs `name:max_parallel`.
+/// Parse `--lanes "mock:2,dsh:1"`; every entry needs `name:max_parallel`.
 /// Parallelism is clamped to at least 1; an empty name or bad number is an error.
 pub fn parse_lanes(spec: &str) -> anyhow::Result<Vec<LaneConfig>> {
     let mut lanes: Vec<LaneConfig> = Vec::new();
@@ -571,7 +694,7 @@ pub fn parse_lanes(spec: &str) -> anyhow::Result<Vec<LaneConfig>> {
     Ok(lanes)
 }
 
-/// Split `--codex-args`: `|` separates segments and preserves spaces inside a
+/// Split `--lane-args`: `|` separates segments and preserves spaces inside a
 /// segment; without `|` the template is split on whitespace.
 pub fn split_template_args(template: &str) -> Vec<String> {
     if template.contains('|') {
@@ -750,19 +873,19 @@ mod tests {
         let store = Store::new(&root);
         let bus = Arc::new(EventBus::new());
         let lanes = vec![LaneConfig {
-            name: "codex".to_owned(),
+            name: "fake".to_owned(),
             program: cmd,
             args: vec!["--task".to_owned(), "{task}".to_owned()],
             max_parallel: 1,
         }];
         let runner = Runner::with_lanes(store.clone(), bus, lanes);
-        runner.submit_on("codex", "p1".to_owned(), "T01".to_owned());
+        runner.submit_on("fake", "p1".to_owned(), "T01".to_owned());
 
         let records = wait_for(&store, Duration::from_secs(3), |records| !records.is_empty()).await;
         let record = records.first().expect("lane run record");
         assert_eq!(record.get("status").and_then(Value::as_str), Some("pass"));
-        assert_eq!(record.get("adapter").and_then(Value::as_str), Some("codex"));
-        assert_eq!(record.get("lane").and_then(Value::as_str), Some("codex"));
+        assert_eq!(record.get("adapter").and_then(Value::as_str), Some("fake"));
+        assert_eq!(record.get("lane").and_then(Value::as_str), Some("fake"));
         assert_eq!(record.get("executor").and_then(Value::as_str), Some("fake-lane"));
         assert!(record.get("verify_rc").is_some_and(Value::is_null));
         let events_path = record.get("events_path").and_then(Value::as_str).expect("events path");
@@ -770,7 +893,7 @@ mod tests {
         assert_eq!(text.lines().count(), 1);
         let line: Value = serde_json::from_str(text.trim()).expect("captured JSON line");
         assert_eq!(line["item"]["text"], "hi");
-        println!("fake lane record: status=pass adapter=codex events={text:?}");
+        println!("fake lane record: status=pass adapter=fake events={text:?}");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -782,13 +905,13 @@ mod tests {
         let store = Store::new(&root);
         let bus = Arc::new(EventBus::new());
         let lanes = vec![LaneConfig {
-            name: "codex".to_owned(),
+            name: "fake".to_owned(),
             program: cmd,
             args: vec![],
             max_parallel: 1,
         }];
         let runner = Runner::with_lanes(store.clone(), bus, lanes);
-        runner.submit_on("codex", "p1".to_owned(), "T01".to_owned());
+        runner.submit_on("fake", "p1".to_owned(), "T01".to_owned());
         let records = wait_for(&store, Duration::from_secs(6), |records| records.len() >= 3).await;
         assert_eq!(records.len(), 3);
         assert!(records.iter().all(|r| r.get("status").and_then(Value::as_str) == Some("fail")));
@@ -812,13 +935,13 @@ mod tests {
         let store = Store::new(&root);
         let bus = Arc::new(EventBus::new());
         let lanes = vec![LaneConfig {
-            name: "codex".to_owned(),
+            name: "fake".to_owned(),
             program: cmd,
             args: vec![],
             max_parallel: 1,
         }];
         let runner = Runner::with_lanes(store.clone(), bus, lanes);
-        runner.submit_on("codex", "p1".to_owned(), "T01".to_owned());
+        runner.submit_on("fake", "p1".to_owned(), "T01".to_owned());
         let records = wait_for(&store, Duration::from_secs(6), |records| records.len() >= 1).await;
         let record = records.first().expect("run record");
         assert_eq!(record.get("status").and_then(Value::as_str), Some("fail"));
@@ -858,11 +981,11 @@ mod tests {
 
     #[test]
     fn parse_lanes_rules() {
-        let lanes = parse_lanes("mock:2,codex:1").expect("valid lanes");
+        let lanes = parse_lanes("mock:2,dsh:1").expect("valid lanes");
         assert_eq!(lanes.len(), 2);
         assert_eq!(lanes[0].name, "mock");
         assert_eq!(lanes[0].max_parallel, 2);
-        assert_eq!(lanes[1].name, "codex");
+        assert_eq!(lanes[1].name, "dsh");
         assert_eq!(lanes[1].max_parallel, 1);
         assert!(parse_lanes("bad").is_err());
         assert_eq!(parse_lanes("mock:0").expect("clamped")[0].max_parallel, 1);
@@ -890,5 +1013,67 @@ mod tests {
         assert!(prompt.contains("步骤: 做点什么"));
         assert!(prompt.contains("验收命令: echo ok"));
         assert!(prompt.ends_with("完成后请确保验收命令能通过。\n"));
+    }
+
+    #[test]
+    fn dsh_lane_uses_dsh_cmd_and_default_args() {
+        let cli = Cli::try_parse_from([
+            "sa-hub",
+            "--lanes",
+            "mock:2,dsh:1",
+            "--dsh-cmd",
+            "python-dsh-test",
+        ])
+        .expect("dsh cli parses");
+        let lanes = cli.lane_configs().expect("lane configs");
+        assert_eq!(lanes.len(), 2);
+        assert_eq!(lanes[0].name, "mock");
+        assert_eq!(lanes[0].max_parallel, 2);
+        let dsh = &lanes[1];
+        assert_eq!(dsh.name, "dsh");
+        assert_eq!(dsh.max_parallel, 1);
+        assert_eq!(dsh.program, "python-dsh-test");
+        assert_eq!(dsh.args, split_template_args(&cli.dsh_args));
+        assert_eq!(dsh.args.last().map(String::as_str), Some("{prompt}"));
+        assert!(
+            dsh.args.iter().any(|arg| arg.replace('\\', "/").ends_with("Super Agent/dsh/dsh_call.py")),
+            "dsh preset must point at dsh_call.py: {:?}",
+            dsh.args
+        );
+        assert!(dsh.args.iter().any(|arg| arg == "600"));
+    }
+
+    #[test]
+    fn generic_lane_without_lane_cmd_is_rejected() {
+        let cli = Cli::try_parse_from(["sa-hub", "--lanes", "mock:1,custom:1"])
+            .expect("custom lanes parse");
+        let err = cli.lane_configs().expect_err("custom lane needs --lane-cmd");
+        assert!(err.to_string().contains("--lane-cmd"), "{err}");
+    }
+
+    #[test]
+    fn generic_lane_uses_lane_cmd_and_replaces_task_with_lane_name() {
+        let cli = Cli::try_parse_from([
+            "sa-hub",
+            "--lanes",
+            "mock:1,custom:1,dsh:1",
+            "--lane-cmd",
+            "/opt/lane-runner",
+            "--lane-args",
+            "run|--lane|{task}|--task|{task_id}|{prompt}",
+            "--dsh-cmd",
+            "python-dsh-test",
+        ])
+        .expect("custom lanes parse");
+        let lanes = cli.lane_configs().expect("lane configs");
+        let custom = &lanes[1];
+        assert_eq!(custom.name, "custom");
+        assert_eq!(custom.program, "/opt/lane-runner");
+        assert_eq!(custom.args[2], "custom");
+        assert_eq!(custom.args[4], "{task_id}");
+        assert_eq!(custom.args[5], "{prompt}");
+        let dsh = &lanes[2];
+        assert_eq!(dsh.program, "python-dsh-test");
+        assert_ne!(dsh.program, custom.program);
     }
 }

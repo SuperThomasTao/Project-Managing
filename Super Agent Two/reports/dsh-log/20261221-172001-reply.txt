@@ -1,0 +1,5 @@
+--- sent_ok=True idle=False elapsed=1505s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+--- page tail ---
+[page_tail error] <urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
