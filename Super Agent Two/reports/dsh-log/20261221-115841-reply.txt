@@ -1,0 +1,84 @@
+--- sent_ok=True idle=True elapsed=327s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+--- page tail ---
+11:54
+已完成
+已完成，用时 3分21秒
+sa-pet 第二片完成，仅改 
+sa-pet\src\main.rs
+：静音改为 Arc<AtomicBool>，托盘菜单切换、SSE 线程读取；新增 SSE 线程（cursor.summary 播报、task.update 按 summarize 规则播报 打回/验收·进行→交付 完成，其余静默；错误打印并等 3s 后继续 next）；菜单加「测试播报」（静音也播）；新增 --smoke-events <秒>（用 
+/api/health
+ 5s 内判定可达，然后 SSE 计数 N 秒，events: cursor.summary=… task.update=… board.changed=… other=…）。
+cargo build -p sa-pet、cargo test -p sa-pet（6 passed）、cargo clippy -p sa-pet -- -D warnings 均退出码 0；--say "测试播报" --dry-run 仍输出 [say] 测试播报。新增 2 个纯函数测试（summarize 各分支、should_speak 静音）。
+真跑：sa-hub --port 18771 --data-root data，sa-pet --smoke-events 3 期间 POST 
+/api/events/cursor-summary
+（返回 {"ok":true,"seq":1}），输出 events: cursor.summary=1 task.update=0 board.changed=0 other=0，退出 0；不可达的 hub 5s 内退出 1。
+另实跑 tray+SSE 3 秒存活：sa-pet --hub-url … --dry-run，期间推 cursor.summary，进程仍存活；进程与端口已清理。注：实跑时旧 
+target\debug\sa-hub.exe
+ 无扩展端点，先 cargo build -p sa-hub 后通过。
+已编辑 main.rs
++244
+-8
+用量 6.8M tok
+11:57
+继续看板：**`sa-client` 加 POST 能力 + `sa-board` 第三片（交付物页 / Agent 图页 / 反馈提交）**。控制篇幅 ≈300 行。
+## 1) `sa-client\src\lib.rs`（小改）
+- 加 `pub async fn post_json(&self, path: &str, body: &serde_json::Value) -> anyhow::Result<serde_json::Value>`：POST 到 `{base}{path}`，`Content-Type: application/json`，带 token（有则加 `Authorization: Bearer`），超时同现有（总 15s），非 2xx 返回带状态码 + body 前 300 字的 anyhow 错误（复用现有 helper，别重复实现）
+- 加一个离线测试：`build_url` 之外的（如已有 helper 就只加一个 `post` 的 URL 拼装测试，或断言 `post_json` 在无网络时返回 Err 不 panic —— 用 `127.0.0.1:1` 这种必然拒绝的地址 + `#[tokio::test]`，断言 Err）
+## 2) `sa-board\src\main.rs` 第三片
+加顶部标签页状态 `Tab { Board, Deliverables, Graph }`（`ui.selectable_value` 三个按钮放在顶栏右侧），按 tab 渲染主体；`Board` 就是现有五列+侧栏（保持不变）。
+### 2.1 交付物页
+- 轮询线程同时拉 `deliverables()`（或进入该页时拉一次 + 每 5 秒）→ `UiMsg::Deliverables(serde_json::Value)`
+- 列表：每条 `project / task / path / bytes`，展开显示 `preview`（等宽字体、`ScrollArea`）
+- 每条右侧「反馈」按钮 → 打开一个输入框（`String` 状态，单行），回车或点「提交」→ 后台调 `post_json("/api/deliverables/feedback", {"project","task","path","message"})` → 成功后清空输入框并显示一行绿色 `已提交`
+- 空列表显示「暂无交付物」
+### 2.2 Agent 图页
+- 轮询线程拉 `agent-graph` → `UiMsg::Graph(serde_json::Value)`
+- 用 `egui::Painter` 画：`nodes` 按 `kind` 分两行（`agent` 在上、`task` 在下），水平均匀分布；节点是圆角矩形（`Rect` + `painter.rect_filled` + 文本），`edges` 用 `painter.line_segment` 连线（带箭头可省）
+- 空数据显示「当前没有运行中的 Agent」
+- 画布用 `ui.allocate_painter(ui.available_size(), Sense::hover())`
+### 2.3 新增 `UiMsg` 变体与轮询逻辑
+- 轮询线程每 2 秒拉 tasks+health；另外每 5 秒拉 deliverables + agent-graph（失败不清空旧数据，错误走现有 error 字段）
+- 所有新代码不要 `unwrap` 网络结果
+## 约束
+- 只改 `sa-client\src\lib.rs`、`sa-board\src\main.rs`。不碰 sa-hub/sa-proto/docs/data/tools；不 git。
+## 验收
+```
+cd "D:\My File\Cursor Project\Project Managing\Super Agent Two"
+cargo test -p sa-client
+cargo clippy -p sa-client -p sa-board -- -D warnings
+cargo build -p sa-board
+```
+三条退出码 0。再跑一次 `--smoke`（起 hub 18771）确认没破坏：`cargo run -p sa-board -- --smoke --hub-url http://127.0.0.1:18771`。回复 ≤8 行。
+11:58
+已完成
+已完成，用时 5分16秒
+看板第三片完成，只改 
+sa-client\src\lib.rs
+（新增 post_json、agent_graph，抽 request_json 共用 GET/POST 的 token、15s 超时、非 2xx 错误信息；新增 1 个 #[tokio::test] 拒绝连接返回 Err，共 12 passed）与 
+sa-board\src\main.rs
+（Tab { Board, Deliverables, Graph } + 顶栏 selectable_value；交付物页列表/折叠 preview/反馈输入+提交+绿色「已提交」；Agent 图页用 Painter 按 kind 两行画圆角节点+连线，空时提示；轮询线程每 5s 拉 deliverables+agent-graph 发 UiMsg::Deliverables/Graph，新增 FeedbackResult 与反馈后台线程经 post_json 提交）。
+cargo test -p sa-client → 12 passed；cargo clippy -p sa-client -p sa-board -- -D warnings → 0；cargo build -p sa-board → 0。
+实起 hub 18771：--smoke 输出 tasks=20 交付=18 进行=0 验收=0 待派=0 打回=2 health.ok=true bridge.ok=true，退出 0；GUI 存活 5 秒无 stderr，进程/端口已清理。
+遗留：
+sa-board\Cargo.toml
+ 的 chrono 仍未用（既有 unused-dependency 警告）；未逐页点验 UI 交互（仅编译+启动）。
+已编辑 2 个文件
++352
+-54
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-board/src/main.rs
++304
+-10
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-client/src/lib.rs
++48
+-44
+用量 7M tok
+12:04
+发消息或创建任务, / 调用指令, @ 文件或对话
+完全权限
+DeepSeek-V4.1-Flash
+Max
+17 轮 304 步·201 tok/s
+67M tok·缓存命中 0%
+36%

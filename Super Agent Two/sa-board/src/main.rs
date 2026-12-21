@@ -19,6 +19,7 @@ use serde_json::Value;
 
 const STATUSES: [&str; 5] = ["待派", "进行", "验收", "交付", "打回"];
 const FETCH_INTERVAL: Duration = Duration::from_secs(2);
+const SLOW_INTERVAL: Duration = Duration::from_secs(5);
 const REFRESH_POLL: Duration = Duration::from_millis(500);
 const FONT_CANDIDATES: [&str; 3] = [
     r"C:\Windows\Fonts\msyh.ttc",
@@ -38,6 +39,21 @@ struct Cli {
     /// Fetch once, print stats and exit (no GUI).
     #[arg(long)]
     smoke: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Tab {
+    #[default]
+    Board,
+    Deliverables,
+    Graph,
+}
+
+struct FeedbackRequest {
+    project: String,
+    task: String,
+    path: String,
+    message: String,
 }
 
 #[derive(Default, Clone)]
@@ -60,6 +76,9 @@ enum UiMsg {
     },
     BoardChanged,
     Turns(Value),
+    Deliverables(Value),
+    Graph(Value),
+    FeedbackResult { ok: bool, message: String },
 }
 
 fn main() {
@@ -129,7 +148,9 @@ fn run_gui(hub_url: String, token: Option<String>) -> anyhow::Result<()> {
     spawn_fetcher(hub_url.clone(), token.clone(), tx.clone(), refresh.clone());
     spawn_sse_reader(hub_url.clone(), token.clone(), tx.clone());
     let (turn_tx, turn_rx) = mpsc::channel::<(String, String)>();
-    spawn_turn_worker(hub_url.clone(), token, turn_rx, tx);
+    spawn_turn_worker(hub_url.clone(), token.clone(), turn_rx, tx.clone());
+    let (feedback_tx, feedback_rx) = mpsc::channel::<FeedbackRequest>();
+    spawn_feedback_worker(hub_url.clone(), token, feedback_rx, tx);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(egui::vec2(1360.0, 860.0)),
@@ -151,6 +172,14 @@ fn run_gui(hub_url: String, token: Option<String>) -> anyhow::Result<()> {
                 dirty: false,
                 refresh,
                 turn_tx,
+                tab: Tab::Board,
+                deliverables_view: None,
+                graph: None,
+                feedback_key: None,
+                feedback_text: String::new(),
+                feedback_notice: None,
+                feedback_sending: false,
+                feedback_tx,
             }))
         }),
     )
@@ -186,6 +215,7 @@ fn spawn_fetcher(
             let mut last_health: Option<Health> = None;
             let mut last_deliverables: Vec<DeliverableItem> = Vec::new();
             let mut last_urls: HashMap<(String, String), String> = HashMap::new();
+            let mut next_slow = tokio::time::Instant::now();
             loop {
                 let mut error: Option<String> = None;
                 match client.tasks().await {
@@ -217,9 +247,33 @@ fn spawn_fetcher(
                         }
                     }
                 }
-                if let Ok(value) = client.deliverables().await {
-                    if let Ok(response) = serde_json::from_value::<DeliverablesResponse>(value) {
-                        last_deliverables = response.items;
+                let now = tokio::time::Instant::now();
+                if now >= next_slow {
+                    next_slow = now + SLOW_INTERVAL;
+                    match client.deliverables().await {
+                        Ok(value) => {
+                            if let Ok(response) =
+                                serde_json::from_value::<DeliverablesResponse>(value.clone())
+                            {
+                                last_deliverables = response.items;
+                            }
+                            let _ = tx.send(UiMsg::Deliverables(value));
+                        }
+                        Err(err) => {
+                            if error.is_none() {
+                                error = Some(format!("deliverables 拉取失败: {err:#}"));
+                            }
+                        }
+                    }
+                    match client.agent_graph().await {
+                        Ok(value) => {
+                            let _ = tx.send(UiMsg::Graph(value));
+                        }
+                        Err(err) => {
+                            if error.is_none() {
+                                error = Some(format!("agent-graph 拉取失败: {err:#}"));
+                            }
+                        }
                     }
                 }
                 let snapshot = Snapshot {
@@ -339,6 +393,39 @@ fn spawn_turn_worker(
     });
 }
 
+/// Background feedback submitter: POST /api/deliverables/feedback per request.
+fn spawn_feedback_worker(
+    hub_url: String,
+    token: Option<String>,
+    requests: Receiver<FeedbackRequest>,
+    tx: Sender<UiMsg>,
+) {
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            return;
+        };
+        let client = match token {
+            Some(token) => HubClient::new(&hub_url).with_token(token),
+            None => HubClient::new(&hub_url),
+        };
+        while let Ok(request) = requests.recv() {
+            let body = serde_json::json!({
+                "project": request.project,
+                "task": request.task,
+                "path": request.path,
+                "message": request.message,
+            });
+            let message = match runtime.block_on(client.post_json("/api/deliverables/feedback", &body)) {
+                Ok(_) => UiMsg::FeedbackResult { ok: true, message: "已提交".to_owned() },
+                Err(err) => UiMsg::FeedbackResult { ok: false, message: format!("{err:#}") },
+            };
+            if tx.send(message).is_err() {
+                break;
+            }
+        }
+    });
+}
+
 /// Try the Windows CJK fonts in order; skip silently when none can be read.
 fn install_cjk_fonts(ctx: &egui::Context) {
     let Some(bytes) = FONT_CANDIDATES.iter().find_map(|path| std::fs::read(path).ok()) else {
@@ -364,6 +451,14 @@ struct BoardApp {
     dirty: bool,
     refresh: Arc<AtomicBool>,
     turn_tx: Sender<(String, String)>,
+    tab: Tab,
+    deliverables_view: Option<Value>,
+    graph: Option<Value>,
+    feedback_key: Option<(String, String, String)>,
+    feedback_text: String,
+    feedback_notice: Option<(bool, String)>,
+    feedback_sending: bool,
+    feedback_tx: Sender<FeedbackRequest>,
 }
 
 impl eframe::App for BoardApp {
@@ -381,6 +476,17 @@ impl eframe::App for BoardApp {
                     self.turns = Some(value);
                     self.turns_loading = false;
                 }
+                UiMsg::Deliverables(value) => self.deliverables_view = Some(value),
+                UiMsg::Graph(value) => self.graph = Some(value),
+                UiMsg::FeedbackResult { ok, message } => {
+                    self.feedback_sending = false;
+                    if ok {
+                        self.feedback_text.clear();
+                        self.feedback_notice = Some((true, "已提交".to_owned()));
+                    } else {
+                        self.feedback_notice = Some((false, message));
+                    }
+                }
             }
         }
         if self.dirty {
@@ -390,13 +496,19 @@ impl eframe::App for BoardApp {
         ui.ctx().request_repaint_after(Duration::from_millis(500));
 
         egui::Panel::top("sa-board-top").show(ui, |ui| self.top_bar(ui));
-        let selected_task = self.selected_task();
-        if let Some(task) = selected_task {
-            egui::Panel::right("detail")
-                .default_size(360.0)
-                .show(ui, |ui| self.detail_panel(ui, &task));
+        if self.tab == Tab::Board {
+            let selected_task = self.selected_task();
+            if let Some(task) = selected_task {
+                egui::Panel::right("detail")
+                    .default_size(360.0)
+                    .show(ui, |ui| self.detail_panel(ui, &task));
+            }
         }
-        egui::CentralPanel::default().show(ui, |ui| self.board(ui));
+        egui::CentralPanel::default().show(ui, |ui| match self.tab {
+            Tab::Board => self.board(ui),
+            Tab::Deliverables => self.deliverables_page(ui),
+            Tab::Graph => self.graph_page(ui),
+        });
     }
 }
 
@@ -591,6 +703,11 @@ impl BoardApp {
             ui.separator();
             ui.label(format!("runs_total={}", self.snapshot.runs_total));
         });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.selectable_value(&mut self.tab, Tab::Graph, "Agent 图");
+            ui.selectable_value(&mut self.tab, Tab::Deliverables, "交付物");
+            ui.selectable_value(&mut self.tab, Tab::Board, "看板");
+        });
         ui.horizontal_wrapped(|ui| {
             for status in STATUSES {
                 let count = self.snapshot.tasks.iter().filter(|t| t.state == status).count();
@@ -648,6 +765,183 @@ impl BoardApp {
                     });
             }
         });
+    }
+
+    fn deliverables_list(&self) -> Vec<DeliverableItem> {
+        self.deliverables_view
+            .as_ref()
+            .and_then(|value| serde_json::from_value::<DeliverablesResponse>(value.clone()).ok())
+            .map(|response| response.items)
+            .unwrap_or_default()
+    }
+
+    fn deliverables_page(&mut self, ui: &mut egui::Ui) {
+        let items = self.deliverables_list();
+        if items.is_empty() {
+            ui.weak("暂无交付物");
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("deliverables-page")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for item in &items {
+                    let key = (item.project.clone(), item.task.clone(), item.path.clone());
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(32, 36, 44))
+                        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(70, 78, 92)))
+                        .corner_radius(egui::CornerRadius::same(5))
+                        .inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} / {} :: {} ({} B)",
+                                        item.project,
+                                        item.task,
+                                        item.path,
+                                        item.bytes
+                                            .map(|value| value.to_string())
+                                            .unwrap_or_else(|| "-".to_owned())
+                                    ))
+                                    .strong(),
+                                );
+                                if ui.button("反馈").clicked() {
+                                    if self.feedback_key.as_ref() == Some(&key) {
+                                        self.feedback_key = None;
+                                    } else {
+                                        self.feedback_key = Some(key.clone());
+                                        self.feedback_text.clear();
+                                        self.feedback_notice = None;
+                                    }
+                                }
+                            });
+                            egui::CollapsingHeader::new("preview")
+                                .id_salt(("preview", &item.project, &item.task, &item.path))
+                                .show(ui, |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .id_salt(("preview-scroll", &item.project, &item.task, &item.path))
+                                        .max_height(220.0)
+                                        .show(ui, |ui| {
+                                            ui.label(RichText::new(&item.preview).monospace());
+                                        });
+                                });
+                            if self.feedback_key.as_ref() == Some(&key) {
+                                ui.horizontal(|ui| {
+                                    let edit = ui.add(
+                                        egui::TextEdit::singleline(&mut self.feedback_text)
+                                            .hint_text("反馈内容…")
+                                            .desired_width(360.0),
+                                    );
+                                    let enter = edit.lost_focus()
+                                        && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                                    let send = ui
+                                        .add_enabled(!self.feedback_sending, egui::Button::new("提交"))
+                                        .clicked()
+                                        || enter;
+                                    if send
+                                        && !self.feedback_text.trim().is_empty()
+                                        && self
+                                            .feedback_tx
+                                            .send(FeedbackRequest {
+                                                project: item.project.clone(),
+                                                task: item.task.clone(),
+                                                path: item.path.clone(),
+                                                message: self.feedback_text.trim().to_owned(),
+                                            })
+                                            .is_ok()
+                                    {
+                                        self.feedback_sending = true;
+                                        self.feedback_notice = None;
+                                    }
+                                });
+                                if let Some((ok, message)) = &self.feedback_notice {
+                                    if *ok {
+                                        ui.colored_label(ok_green(), message);
+                                    } else {
+                                        ui.colored_label(bad_red(), message);
+                                    }
+                                }
+                            }
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+    }
+
+    fn graph_page(&mut self, ui: &mut egui::Ui) {
+        let value = self.graph.clone().unwrap_or(Value::Null);
+        let nodes = value
+            .get("nodes")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let edges = value
+            .get("edges")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if nodes.is_empty() {
+            ui.weak("当前没有运行中的 Agent");
+            return;
+        }
+        let (_, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
+        let area = painter.clip_rect();
+        let node_w = 200.0f32.min((area.width() - 20.0) / 2.5).max(80.0);
+        let node_h = 56.0_f32;
+        let mut rects: HashMap<String, egui::Rect> = HashMap::new();
+
+        for (row_index, kind) in ["agent", "task"].iter().enumerate() {
+            let row: Vec<&Value> = nodes
+                .iter()
+                .filter(|node| node.get("kind").and_then(Value::as_str) == Some(*kind))
+                .collect();
+            if row.is_empty() {
+                continue;
+            }
+            let gap = 20.0_f32;
+            let total = row.len() as f32 * node_w + (row.len().saturating_sub(1) as f32) * gap;
+            let start_x = area.center().x - total / 2.0;
+            let y = area.top() + 20.0 + row_index as f32 * 180.0;
+            for (index, node) in row.iter().enumerate() {
+                let x = start_x + index as f32 * (node_w + gap);
+                let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(node_w, node_h));
+                let id = node.get("id").and_then(Value::as_str).unwrap_or("");
+                rects.insert(id.to_owned(), rect);
+                let fill = if *kind == "agent" {
+                    Color32::from_rgb(40, 70, 120)
+                } else {
+                    Color32::from_rgb(40, 100, 70)
+                };
+                painter.rect_filled(rect, egui::CornerRadius::same(8), fill);
+                let label = node
+                    .get("conversation_name")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.is_empty())
+                    .unwrap_or(id);
+                let label: String = label.chars().take(28).collect();
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    label,
+                    egui::FontId::proportional(14.0),
+                    Color32::WHITE,
+                );
+            }
+        }
+
+        for edge in &edges {
+            let from = edge.get("from").and_then(Value::as_str).unwrap_or("");
+            let to = edge.get("to").and_then(Value::as_str).unwrap_or("");
+            let (Some(from_rect), Some(to_rect)) = (rects.get(from), rects.get(to)) else {
+                continue;
+            };
+            painter.line_segment(
+                [from_rect.center_bottom(), to_rect.center_top()],
+                egui::Stroke::new(1.5, Color32::from_rgb(160, 170, 190)),
+            );
+        }
     }
 }
 

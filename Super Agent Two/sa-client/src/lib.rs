@@ -52,43 +52,7 @@ impl HubClient {
 
     pub async fn health(&self) -> anyhow::Result<serde_json::Value> {
         let url = format!("{}/api/health", self.base);
-        let fut = async {
-            let mut req = self.http.get(&url);
-            if let Some(token) = self.token.as_deref() {
-                req = req.bearer_auth(token);
-            }
-            let resp = req.send().await.with_context(|| format!("GET {url} failed"))?;
-            let status = resp.status();
-            let body = match resp.bytes().await {
-                Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-                Err(err) if !status.is_success() => {
-                    return Err(anyhow!(
-                        "GET {url} returned HTTP {}: failed to read body: {err}",
-                        status.as_u16()
-                    ));
-                }
-                Err(err) => {
-                    return Err(err).with_context(|| format!("GET {url}: reading body failed"));
-                }
-            };
-            if !status.is_success() {
-                return Err(anyhow!(
-                    "GET {url} returned HTTP {}: {}",
-                    status.as_u16(),
-                    preview_body(&body)
-                ));
-            }
-            serde_json::from_str(&body).with_context(|| {
-                format!("GET {url}: invalid JSON: {}", preview_body(&body))
-            })
-        };
-        match tokio::time::timeout(REQUEST_TIMEOUT, fut).await {
-            Ok(result) => result,
-            Err(_) => Err(anyhow!(
-                "GET {url} timed out after {}s",
-                REQUEST_TIMEOUT.as_secs()
-            )),
-        }
+        self.request_json(reqwest::Method::GET, &url, None).await
     }
 
     pub async fn tasks(&self) -> anyhow::Result<serde_json::Value> {
@@ -133,48 +97,78 @@ impl HubClient {
         self.get_json("/api/diff", &query).await
     }
 
+    /// `GET /api/agent-graph`.
+    pub async fn agent_graph(&self) -> anyhow::Result<serde_json::Value> {
+        self.get_json("/api/agent-graph", &[]).await
+    }
+
+    /// POST a JSON body to `{base}{path}` (bearer token if configured).
+    pub async fn post_json(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let url = build_url(&self.base, path, &[]);
+        self.request_json(reqwest::Method::POST, &url, Some(body)).await
+    }
+
     async fn get_json(
         &self,
         path: &str,
         query: &[(&str, String)],
     ) -> anyhow::Result<serde_json::Value> {
         let url = build_url(&self.base, path, query);
+        self.request_json(reqwest::Method::GET, &url, None).await
+    }
+
+    /// Shared GET/POST helper: bearer auth, 15s total timeout, non-2xx errors
+    /// carrying the status code and the first 300 characters of the body.
+    async fn request_json(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        body: Option<&serde_json::Value>,
+    ) -> anyhow::Result<serde_json::Value> {
+        let label = method.as_str().to_owned();
         let fut = async {
-            let mut req = self.http.get(&url);
+            let mut req = self.http.request(method, url);
             if let Some(token) = self.token.as_deref() {
                 req = req.bearer_auth(token);
+            }
+            if let Some(body) = body {
+                req = req.json(body);
             }
             let resp = req
                 .send()
                 .await
-                .with_context(|| format!("GET {url} failed"))?;
+                .with_context(|| format!("{label} {url} failed"))?;
             let status = resp.status();
             let body = match resp.bytes().await {
                 Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
                 Err(err) if !status.is_success() => {
                     return Err(anyhow!(
-                        "GET {url} returned HTTP {}: failed to read body: {err}",
+                        "{label} {url} returned HTTP {}: failed to read body: {err}",
                         status.as_u16()
                     ));
                 }
                 Err(err) => {
-                    return Err(err).with_context(|| format!("GET {url}: reading body failed"));
+                    return Err(err).with_context(|| format!("{label} {url}: reading body failed"));
                 }
             };
             if !status.is_success() {
                 return Err(anyhow!(
-                    "GET {url} returned HTTP {}: {}",
+                    "{label} {url} returned HTTP {}: {}",
                     status.as_u16(),
                     preview_body(&body)
                 ));
             }
             serde_json::from_str(&body)
-                .with_context(|| format!("GET {url}: invalid JSON: {}", preview_body(&body)))
+                .with_context(|| format!("{label} {url}: invalid JSON: {}", preview_body(&body)))
         };
         match tokio::time::timeout(REQUEST_TIMEOUT, fut).await {
             Ok(result) => result,
             Err(_) => Err(anyhow!(
-                "GET {url} timed out after {}s",
+                "{label} {url} timed out after {}s",
                 REQUEST_TIMEOUT.as_secs()
             )),
         }
@@ -593,5 +587,15 @@ data: {"seq":7,"ts":"2026-12-21T01:02:03+08:00","type":"task.update","data":{"ta
             .expect("event should parse");
         assert_eq!(event.seq, 12);
         assert_eq!(event.kind, "board.changed");
+    }
+
+    #[tokio::test]
+    async fn post_json_without_server_returns_err() {
+        let client = HubClient::new("http://127.0.0.1:1");
+        let body = json!({"project": "p1", "task": "T01", "path": "a.txt", "message": "hi"});
+        let result = client.post_json("/api/deliverables/feedback", &body).await;
+        assert!(result.is_err(), "connection refused should be an Err");
+        let message = result.expect_err("error").to_string();
+        assert!(message.contains("POST"), "error should mention the method: {message}");
     }
 }
