@@ -1,0 +1,10 @@
+--- exit=0 elapsed=7s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+--- reply ---
+你是 DSH 编码助手，在 Windows 上工作。这是一次通道连通性自检，请只做下面这一件小事，不要展开别的：
+
+1. 用文件写入工具创建文件：`D:\My File\Cursor Project\Project Managing\Super Agent Two\reports\dsh-channel-test.txt`，内容就一行：`dsh ok`
+2. 回复一行，格式：`cwd=<你的当前工作目录> | write=ok或fail | can_edit_outside_workspace=yes或no`
+
+不要修改其它任何文件。

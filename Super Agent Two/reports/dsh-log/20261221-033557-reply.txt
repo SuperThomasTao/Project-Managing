@@ -1,0 +1,7 @@
+--- exit=1 elapsed=16s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+[dsh-call] DSH 未带调试口运行，重启中…
+没找到输入框
+--- reply ---
+
