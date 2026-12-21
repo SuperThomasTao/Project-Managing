@@ -24,6 +24,7 @@ metadata:
 | target | `x86_64-pc-windows-msvc` |
 | MSVC 链接器 | VS 2022 Build Tools 装在 `D:\Visual Studio` |
 | 当前版本 | rustc 1.100.1（2026-11-25） |
+| 构建并发 | **一律 `-j 2`**（机器 16 GB，默认并行会打挂编译器/链接器） |
 
 PowerShell 里若 `cargo` 找不到，先在前一条命令设：
 `$env:RUSTUP_HOME='D:\rust\rustup'; $env:CARGO_HOME='D:\rust\cargo'; $env:PATH="D:\rust\cargo\bin;$env:PATH"`
@@ -63,7 +64,8 @@ PowerShell 里若 `cargo` 找不到，先在前一条命令设：
 2. **`cargo build` 报 `link.exe not found`**：VS Build Tools 没装或环境变量没生效。已将 VS dev 变量写入用户变量（PATH/LIB/INCLUDE/LIBPATH 等），常规终端可直接 `cargo build`；若还缺，再运行一次 `D:\Visual Studio\Common7\Tools\VsDevCmd.bat -arch=amd64`。`cargo check` 不依赖链接器，不受影响。
 3. **路径含中文/空格**（本仓库就是 `D:\My File\...`）：PowerShell 里一律双引号包路径，命令别拼裸空格。
 4. **`merge` 后编译慢**：这是正常成本，不要用 `-C opt-level` 之类乱调掩盖；需要提速加 `sccache`。
-5. **trait object + 泛型取舍**：动态分发用 `Box<dyn Trait>`，热路径或需要 `impl Trait` 返回时用泛型，别为了「优雅」牺牲可读性。
+5. **并发编译打挂编译器/链接器**：本机 16 GB 内存，默认并行会触发 `compiler unexpectedly panicked`、`can't find crate for std`、`only metadata stub found`、`link.exe 0xC00000FD`（栈溢出）。一律用 `-j 2`（或 `$env:CARGO_BUILD_JOBS=2`）；出现上述症状先 `cargo clean` 再用 `-j 2` 重建，不要误判成代码问题。
+6. **trait object + 泛型取舍**：动态分发用 `Box<dyn Trait>`，热路径或需要 `impl Trait` 返回时用泛型，别为了「优雅」牺牲可读性。
 
 ## 5. 验证清单（交付前逐条打勾）
 

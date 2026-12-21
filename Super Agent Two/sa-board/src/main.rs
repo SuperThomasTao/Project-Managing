@@ -56,6 +56,11 @@ struct FeedbackRequest {
     message: String,
 }
 
+struct RunRequest {
+    project: String,
+    task: String,
+}
+
 #[derive(Default, Clone)]
 struct Snapshot {
     tasks: Vec<TaskView>,
@@ -79,6 +84,7 @@ enum UiMsg {
     Deliverables(Value),
     Graph(Value),
     FeedbackResult { ok: bool, message: String },
+    RunSubmitted(Result<String, String>),
 }
 
 fn main() {
@@ -150,7 +156,9 @@ fn run_gui(hub_url: String, token: Option<String>) -> anyhow::Result<()> {
     let (turn_tx, turn_rx) = mpsc::channel::<(String, String)>();
     spawn_turn_worker(hub_url.clone(), token.clone(), turn_rx, tx.clone());
     let (feedback_tx, feedback_rx) = mpsc::channel::<FeedbackRequest>();
-    spawn_feedback_worker(hub_url.clone(), token, feedback_rx, tx);
+    spawn_feedback_worker(hub_url.clone(), token.clone(), feedback_rx, tx.clone());
+    let (run_tx, run_rx) = mpsc::channel::<RunRequest>();
+    spawn_run_worker(hub_url.clone(), token, run_rx, tx);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(egui::vec2(1360.0, 860.0)),
@@ -180,6 +188,9 @@ fn run_gui(hub_url: String, token: Option<String>) -> anyhow::Result<()> {
                 feedback_notice: None,
                 feedback_sending: false,
                 feedback_tx,
+                run_tx,
+                run_pending: false,
+                run_notice: None,
             }))
         }),
     )
@@ -426,6 +437,40 @@ fn spawn_feedback_worker(
     });
 }
 
+/// Background run submitter: POST /api/tasks/run per request.
+fn spawn_run_worker(
+    hub_url: String,
+    token: Option<String>,
+    requests: Receiver<RunRequest>,
+    tx: Sender<UiMsg>,
+) {
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            return;
+        };
+        let client = match token {
+            Some(token) => HubClient::new(&hub_url).with_token(token),
+            None => HubClient::new(&hub_url),
+        };
+        while let Ok(request) = requests.recv() {
+            let body = serde_json::json!({
+                "project": request.project,
+                "task": request.task,
+            });
+            let result = match runtime.block_on(client.post_json("/api/tasks/run", &body)) {
+                Ok(value) => match value.get("run_id").and_then(Value::as_str) {
+                    Some(run_id) if !run_id.is_empty() => Ok(run_id.to_owned()),
+                    _ => Err("响应缺少 run_id".to_owned()),
+                },
+                Err(err) => Err(format!("{err:#}")),
+            };
+            if tx.send(UiMsg::RunSubmitted(result)).is_err() {
+                break;
+            }
+        }
+    });
+}
+
 /// Try the Windows CJK fonts in order; skip silently when none can be read.
 fn install_cjk_fonts(ctx: &egui::Context) {
     let Some(bytes) = FONT_CANDIDATES.iter().find_map(|path| std::fs::read(path).ok()) else {
@@ -459,6 +504,9 @@ struct BoardApp {
     feedback_notice: Option<(bool, String)>,
     feedback_sending: bool,
     feedback_tx: Sender<FeedbackRequest>,
+    run_tx: Sender<RunRequest>,
+    run_pending: bool,
+    run_notice: Option<(bool, String)>,
 }
 
 impl eframe::App for BoardApp {
@@ -486,6 +534,13 @@ impl eframe::App for BoardApp {
                     } else {
                         self.feedback_notice = Some((false, message));
                     }
+                }
+                UiMsg::RunSubmitted(result) => {
+                    self.run_pending = false;
+                    self.run_notice = Some(match result {
+                        Ok(run_id) => (true, format!("已提交: {run_id}")),
+                        Err(message) => (false, format!("提交失败: {message}")),
+                    });
                 }
             }
         }
@@ -541,6 +596,7 @@ impl BoardApp {
             self.selected = Some(key);
             self.turns = None;
             self.turns_loading = false;
+            self.run_notice = None;
         }
     }
 
@@ -556,6 +612,31 @@ impl BoardApp {
             ui.label("状态:");
             ui.colored_label(accent(&task.state), &task.state);
         });
+        ui.separator();
+        ui.horizontal(|ui| {
+            let label = if self.run_pending { "提交中…" } else { "运行任务" };
+            if ui
+                .add_enabled(!self.run_pending, egui::Button::new(label))
+                .clicked()
+            {
+                match self.run_tx.send(RunRequest {
+                    project: task.project.clone(),
+                    task: task.task.clone(),
+                }) {
+                    Ok(()) => {
+                        self.run_pending = true;
+                        self.run_notice = None;
+                    }
+                    Err(err) => {
+                        self.run_notice = Some((false, format!("提交失败: {err}")));
+                    }
+                }
+            }
+        });
+        if let Some((ok, message)) = &self.run_notice {
+            let color = if *ok { ok_green() } else { bad_red() };
+            ui.colored_label(color, message);
+        }
         ui.separator();
 
         let rows: [(&str, Option<String>); 6] = [

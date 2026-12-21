@@ -12,6 +12,7 @@ alwaysApply: false
 4. 日志用 `tracing`，不用 `println!`；不引入 `unsafe`（需要时先说明理由等确认）。
 5. 交付前必须跑 `cargo check` + `cargo clippy --all-targets -- -D warnings` + `cargo fmt`，并如实报告跑了什么、结果如何。
 6. 没编译验证过的代码必须标注「未编译验证」，不许把「看起来对」说成「能跑」。
+7. **构建并发上限 2**：本机只有 16 GB 内存，默认并行会打挂编译。所有 `cargo build/test/clippy` 都加 `-j 2`（或先设 `$env:CARGO_BUILD_JOBS=2`）。出现 `compiler unexpectedly panicked`、`can't find crate for std`、`only metadata stub found`、`link.exe 0xC00000FD` 这类现象，先 `cargo clean`，再用 `-j 2` 重建，不要怀疑代码。
 
 环境：rustup/cargo 在 `D:\rust`（RUSTUP_HOME=`D:\rust\rustup`、CARGO_HOME=`D:\rust\cargo`），MSVC 链接器来自 `D:\Visual Studio`（VS 2022 Build Tools）。
 
