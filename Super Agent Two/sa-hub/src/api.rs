@@ -1,28 +1,36 @@
-//! HTTP routes for `sa-hub` (everything except the SSE stream added later).
+//! HTTP routes for `sa-hub`, including the `/api/events` SSE stream.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
+use futures_util::{stream, Stream, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
+use tokio_stream::wrappers::BroadcastStream;
 
+use crate::events::EventBus;
 use crate::store::{self, Store};
 
 const JSON_CONTENT_TYPE: &str = "application/json; charset=utf-8";
 const DIFF_LIMIT: usize = 20_000;
 
-/// Shared router state. The event bus field lands with the SSE slice.
+/// Shared router state.
 #[derive(Clone)]
 pub struct AppState {
     pub store: Store,
     pub token: Option<String>,
+    pub bus: Arc<EventBus>,
 }
 
 /// Build the axum router: public `/` + `/api/health`, everything else token-gated.
@@ -36,6 +44,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/batches", get(batches))
         .route("/api/turns", get(api_turns))
         .route("/api/diff", get(api_diff))
+        .route("/api/events", get(api_events))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -143,7 +152,7 @@ async fn index(State(state): State<Arc<AppState>>) -> Response {
 async fn health(State(state): State<Arc<AppState>>) -> Response {
     let payload = json!({
         "ok": true,
-        "seq": 0,
+        "seq": state.bus.seq(),
         "storage": "file",
         "token": state.token.is_some(),
         "version": env!("CARGO_PKG_VERSION"),
@@ -239,6 +248,51 @@ async fn not_found(uri: Uri) -> Response {
     )
 }
 
+fn sse_event(event: sa_proto::Event) -> SseEvent {
+    let data = serde_json::to_string(&event).unwrap_or_else(|err| {
+        tracing::warn!(%err, "failed to serialize SSE event");
+        "{}".to_owned()
+    });
+    SseEvent::default().id(event.seq.to_string()).data(data)
+}
+
+/// `GET /api/events`: replay buffered events after the client cursor, then
+/// forward live broadcasts. Lagged receivers skip ahead instead of ending.
+async fn api_events(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let header_last = headers
+        .get("Last-Event-ID")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok());
+    let query_last = params
+        .get("last_event_id")
+        .and_then(|value| value.trim().parse::<u64>().ok());
+    let last_id = header_last.unwrap_or(0).max(query_last.unwrap_or(0));
+
+    let receiver = state.bus.subscribe();
+    let replay = state.bus.replay_after(last_id);
+    let replay_stream = stream::iter(replay.into_iter().map(|event| Ok(sse_event(event))));
+    let live_stream = BroadcastStream::new(receiver).filter_map(|item| async move {
+        match item {
+            Ok(event) => Some(Ok::<_, Infallible>(sse_event(event))),
+            Err(err) => {
+                tracing::warn!(%err, "SSE subscriber lagged; skipping missed events");
+                None
+            }
+        }
+    });
+    let body: Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>> =
+        Box::pin(replay_stream.chain(live_stream));
+    Sse::new(body).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("ping"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,9 +302,14 @@ mod tests {
     use tower::ServiceExt;
 
     fn app(token: Option<&str>) -> Router {
+        app_with_bus(token, Arc::new(EventBus::new()))
+    }
+
+    fn app_with_bus(token: Option<&str>, bus: Arc<EventBus>) -> Router {
         router(Arc::new(AppState {
             store: Store::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data")),
             token: token.map(str::to_owned),
+            bus,
         }))
     }
 
@@ -415,5 +474,48 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["error"], "not found");
         assert_eq!(body["path"], "/api/nope");
+    }
+
+    #[tokio::test]
+    async fn events_route_returns_sse_headers_and_replays() {
+        let bus = Arc::new(EventBus::new());
+        let first = bus.push("task.update", json!({"task": "T01"}));
+        assert_eq!(first.seq, 1);
+        let app = app_with_bus(None, bus.clone());
+
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("/api/events?last_event_id=0")
+            .header("Last-Event-ID", "0")
+            .body(Body::empty())
+            .expect("build request");
+        let response = tokio::time::timeout(Duration::from_secs(2), app.clone().oneshot(request))
+            .await
+            .expect("SSE response headers should not wait for the stream to end")
+            .expect("request infallible");
+        assert_eq!(response.status(), StatusCode::OK);
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        assert!(content_type.contains("text/event-stream"), "{content_type}");
+
+        // Health reflects the shared bus sequence.
+        let (_, _, health) = get_json(&app, "/api/health", None).await;
+        assert_eq!(health["seq"], 1);
+    }
+
+    #[tokio::test]
+    async fn events_route_requires_token_when_configured() {
+        let app = app(Some("secret"));
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("/api/events")
+            .body(Body::empty())
+            .expect("build request");
+        let response = app.clone().oneshot(request).await.expect("request infallible");
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 }

@@ -3,5 +3,6 @@
 pub mod api;
 pub mod batch;
 pub mod diff;
+pub mod events;
 pub mod store;
 pub mod turns;
