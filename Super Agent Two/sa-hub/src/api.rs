@@ -479,9 +479,14 @@ async fn tasks_run(State(state): State<Arc<AppState>>, Json(body): Json<Value>) 
     if !state.store.project_paths().contains_key(project) {
         return json_error(StatusCode::NOT_FOUND, "project 未知");
     }
-    let run_id = state
-        .runner
-        .submit(project.to_owned(), task.to_owned());
+    let lane = body.get("lane").and_then(Value::as_str).unwrap_or("").trim();
+    let run_id = if lane.is_empty() {
+        state.runner.submit(project.to_owned(), task.to_owned())
+    } else {
+        state
+            .runner
+            .submit_on(lane, project.to_owned(), task.to_owned())
+    };
     json_response(
         StatusCode::ACCEPTED,
         &json!({ "accepted": true, "run_id": run_id }),

@@ -1,0 +1,85 @@
+--- sent_ok=True idle=True elapsed=305s
+--- stderr ---
+[dsh-call] 启动桥接 model=deepseek-v4-1-flash-261214
+[dsh-call] 超时未拿到回复
+--- page tail ---
+- **mock lane**：`LaneConfig { program: "mock" }` 特殊处理，沿用现有确定性规则（已勾选 → pass）
+- **真实 lane（程序执行）**：
+  1. 从 `load_tasks(project_dir)` 找到该 task，组 prompt：
+     ```
+     任务 {task}: {title}
+     项目目录: {project_dir}
+     目标文件: {target_files}
+     步骤: （TASKS.md 里该任务下的 `步骤` 字段原文）
+     验收命令: {acceptance}
+     完成后请确保验收命令能通过。
+     ```
+     （`步骤` 字段目前 `TaskDef` 没解析——**加 `pub steps: Option<String>`**，解析规则同 `目标文件`：字段名 `步骤`；`store.rs` 里 TASKS 解析同步加，别破坏现有测试）
+  2. `tokio::process::Command` 起 lane 程序，`current_dir(project_dir)`，把 args 里占位符替换成实际值（`{project_dir}` 用绝对路径，`{prompt}` 整段作为一个 arg，不要拼进 shell 字符串）；`stdout` 逐行读取，原样写入事件文件 `<data_root>/runs/<project_dir>/<task>_<ts>.events.jsonl`（一行一条，非法 JSON 也照写）
+  3. 等退出：`status.success()` → 基础结果 pass，否则 fail
+  4. **验收**：若 `acceptance` 非空，跑 `cmd /C <acceptance>`（`current_dir(project_dir)`，超时 120s），得到 `verify_rc`；`status = pass` 当且仅当 `exit ok && verify_rc == 0`
+  5. 写 run 记录（字段同现有 + `verify_rc`、`adapter`=lane 名、`executor`=program 文件名）
+  6. 重试/熔断逻辑按 lane 独立沿用（最多 3 次尝试，退避 500ms/1s；连续 3 次失败 → 该 lane 暂停 60s）
+  7. 超时：单次执行超过 `--task-timeout <秒>`（默认 1800）→ kill，记为 fail，`error_kind="timeout"`
+## 2) `main.rs` 增加参数
+- `--lanes "mock:2,codex:1"`（解析失败 → 打印错误退出 2；默认 `mock:2`）
+- `--codex-cmd <PATH>`（默认 `codex`）、`--codex-args <TEMPLATE>`（默认 `exec --json --skip-git-repo-check -C {project_dir} {prompt}`，按空格切分，但 `{prompt}` 可能出现空格——**自己定规则**：允许用 `|` 分隔多段，例如 `--codex-args "exec|--json|-C|{project_dir}|{prompt}"`，并写进 `--help`）
+- `--task-timeout <秒>` 默认 1800
+- `POST /api/tasks/run` 支持可选 `"lane":"codex"` 字段（不传就用第一个 lane）
+## 3) 测试（`runner.rs`，≥4；全部用临时目录）
+1. 假 lane：写一个 `fake-lane.cmd`（内容：`@echo {"type":"item.completed","item":{"type":"agent_message","text":"hi"}}` + `@exit 0`），`LaneConfig{program: <该 cmd 绝对路径>, args: vec!["--task","{task}"]}`；submit 一个已勾选任务 → 等 3s → run 记录 `status=="pass"`、事件文件存在且有 1 行、`verify_rc` 为 null 或 0
+2. 假 lane 退出码 1 → 重试到 3 次、`status=="fail"`、`attempts==3`
+3. 假 lane + 验收命令 `findstr /C:NOPE nothing.txt`（必然 rc!=0）→ `status=="fail"` 且 `verify_rc!=0`
+4. 每 lane 并发：`mock:1` + `mock:1` 两个 lane 各 submit 2 个 → 全部完成不卡死
+5. `--lanes` 解析函数（抽成 `fn parse_lanes(s: &str) -> anyhow::Result<Vec<LaneConfig>>`）单测：`"mock:2,codex:1"` → 两 lane；`"bad"` → Err；`"mock:0"` → 夹到 1
+## 4) `api.rs`：`/api/tasks/run` 接受 `lane` 可选字段，`200/202` 语义不变
+## 约束
+- 只改 `sa-hub\src\{runner.rs, store.rs（仅 TaskDef 加 steps 与解析）, api.rs, main.rs}`。不碰其它 crate/目录；不 git。
+## 验收
+```
+cd "D:\My File\Cursor Project\Project Managing\Super Agent Two"
+cargo test -p sa-hub --lib
+cargo clippy -p sa-hub -- -D warnings
+cargo build -p sa-hub
+```
+三条退出码 0。回复 ≤10 行：测试数、假的 lane 用例是否真跑通（贴一条日志）、`--help` 里 lanes 相关参数的说明。
+12:19
+已完成
+已完成，用时 4分56秒
+sa-hub 第十片完成：
+runner.rs
+ 重写为多 lane（LaneConfig、with_lanes/with_lanes_timeout、submit_on、每 lane 独立 Semaphore + LaneHealth、mock 规则保留、真实 lane 用 tokio::process::Command 逐行捕获 stdout 到 events 文件、{prompt}/{project_dir}/{task}/{task_id} 替换、验收 cmd /C 120s、任务超时 error_kind="timeout"、parse_lanes/split_template_args/build_prompt 抽出）；store.rs 的 TaskDef 加 steps 并解析 步骤；api.rs 的 POST /api/tasks/run 支持可选 lane；main.rs 加 --lanes（默认 mock:<max-parallel>）、--codex-cmd（默认 codex）、--codex-args（默认 exec --json --skip-git-repo-check -C {project_dir} {prompt}，| 分段）、--task-timeout（默认 1800）。
+测试 57 passed（新增 6 个：假 lane 捕获 JSONL、退出码 1 重试 3 次、验收失败、双 mock lane 并发、parse_lanes、prompt/模板）；cargo clippy -p sa-hub -- -D warnings → 0；cargo build -p sa-hub → 0。
+假 lane 实跑日志：fake lane record: status=pass adapter=codex events="{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"hi\"}}\n"；记录 executor="fake-lane"、verify_rc=null。
+--help 说明：
+--lanes <LANES> Lanes as \
+name:max_parallel[,name:max_parallel...]` (default `mock:<--max-parallel>`). Every name other than `mock` is an executable lane whose command is given by `--codex-cmd` / `--codex-args`; unknown lane names in POST /api/tasks/run fall back to the first lane；--codex-args说明含Segments are separated by `|` ... Placeholders: {prompt} {project_dir} {task} {task_id}`。
+未动 
+data/
+（测试全用临时目录）；无残留进程。遗留：
+sa-hub\Cargo.toml
+ 的 thiserror 仍未用（既有警告）。
+已编辑 4 个文件
++620
+-123
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/api.rs
++8
+-3
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/main.rs
++47
+-2
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/runner.rs
++560
+-118
+D:/My File/Cursor Project/Project Managing/Super Agent Two/sa-hub/src/store.rs
++5
+-0
+用量 5.8M tok
+12:24
+发消息或创建任务, / 调用指令, @ 文件或对话
+完全权限
+DeepSeek-V4.1-Flash
+Max
+19 轮 336 步·202 tok/s
+79.5M tok·缓存命中 0%
+36%

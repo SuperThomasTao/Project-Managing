@@ -9,7 +9,7 @@ use tracing_subscriber::EnvFilter;
 
 use sa_hub::api::{router, AppState};
 use sa_hub::events::EventBus;
-use sa_hub::runner::Runner;
+use sa_hub::runner::{parse_lanes, split_template_args, Runner};
 use sa_hub::store::Store;
 use sa_hub::watcher;
 
@@ -48,6 +48,28 @@ struct Cli {
     /// Maximum number of runs executing at the same time.
     #[arg(long, default_value_t = 2)]
     max_parallel: usize,
+
+    /// Lanes as `name:max_parallel[,name:max_parallel...]` (default
+    /// `mock:<--max-parallel>`). Every name other than `mock` is an executable
+    /// lane whose command is given by `--codex-cmd` / `--codex-args`; unknown
+    /// lane names in POST /api/tasks/run fall back to the first lane.
+    #[arg(long)]
+    lanes: Option<String>,
+
+    /// Program executed by non-mock lanes (default `codex`).
+    #[arg(long, default_value = "codex")]
+    codex_cmd: String,
+
+    /// Args template for non-mock lanes. Segments are separated by `|` so a
+    /// `{prompt}` segment may contain spaces, e.g.
+    /// `exec|--json|-C|{project_dir}|{prompt}`; without `|` it is split on
+    /// whitespace. Placeholders: {prompt} {project_dir} {task} {task_id}.
+    #[arg(long, default_value = "exec --json --skip-git-repo-check -C {project_dir} {prompt}")]
+    codex_args: String,
+
+    /// Per-attempt timeout in seconds for executable lanes (default 1800).
+    #[arg(long, default_value_t = 1800)]
+    task_timeout: u64,
 }
 
 #[tokio::main]
@@ -71,6 +93,24 @@ async fn main() {
 
     init_tracing();
 
+    let lane_spec = cli
+        .lanes
+        .clone()
+        .unwrap_or_else(|| format!("mock:{}", cli.max_parallel.max(1)));
+    let mut lane_configs = match parse_lanes(&lane_spec) {
+        Ok(lanes) => lanes,
+        Err(err) => {
+            eprintln!("sa-hub: invalid --lanes {:?}: {err}", lane_spec);
+            std::process::exit(2);
+        }
+    };
+    for lane in &mut lane_configs {
+        if lane.name != "mock" {
+            lane.program = cli.codex_cmd.clone();
+            lane.args = split_template_args(&cli.codex_args);
+        }
+    }
+
     let data_root = match cli.data_root {
         Some(path) if path.is_absolute() => path,
         Some(path) => match std::env::current_dir() {
@@ -85,7 +125,12 @@ async fn main() {
 
     let store = Arc::new(Store::new(&data_root));
     let bus = Arc::new(EventBus::new());
-    let runner = Runner::new(store.as_ref().clone(), bus.clone(), cli.max_parallel);
+    let runner = Runner::with_lanes_timeout(
+        store.as_ref().clone(),
+        bus.clone(),
+        lane_configs,
+        std::time::Duration::from_secs(cli.task_timeout.max(1)),
+    );
     let state = Arc::new(AppState {
         store: store.as_ref().clone(),
         token: cli.token.clone(),

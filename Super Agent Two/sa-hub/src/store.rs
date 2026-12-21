@@ -22,6 +22,7 @@ pub struct TaskDef {
     pub checked: bool,
     pub acceptance: Option<String>,
     pub target_files: Option<String>,
+    pub steps: Option<String>,
 }
 
 /// Read-only view of a hub data root (`runs/`, `config/`, `lab/`, ...).
@@ -236,6 +237,7 @@ impl Store {
             acceptance: Option<String>,
             acceptance_command: Option<String>,
             target_files: Option<String>,
+            steps: Option<String>,
         }
         let mut drafts: Vec<Draft> = Vec::new();
         for raw in text.lines() {
@@ -247,6 +249,7 @@ impl Store {
                     acceptance: None,
                     acceptance_command: None,
                     target_files: None,
+                    steps: None,
                 });
                 continue;
             }
@@ -260,6 +263,7 @@ impl Store {
                 "验收" => draft.acceptance = Some(value),
                 "验收命令" => draft.acceptance_command = Some(value),
                 "目标文件" => draft.target_files = Some(value),
+                "步骤" => draft.steps = Some(value),
                 _ => {}
             }
         }
@@ -277,6 +281,7 @@ impl Store {
                     checked: draft.checked,
                     acceptance,
                     target_files: draft.target_files,
+                    steps: draft.steps,
                 }
             })
             .collect()
