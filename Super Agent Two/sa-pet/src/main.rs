@@ -1,16 +1,20 @@
 //! sa-pet: a Windows tray pet for Super Agent Two.
 //!
-//! This slice provides the tray icon + right-click menu and SAPI speech
-//! (`--say`); live hub subscriptions arrive in a later slice.
+//! Tray icon + right-click menu, SAPI speech (`--say`) and an SSE thread that
+//! speaks `cursor.summary` texts and task state changes.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context};
 use clap::Parser;
+use futures_util::StreamExt;
+use sa_client::HubClient;
+use serde_json::Value;
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
@@ -42,13 +46,15 @@ const CMD_BOARD: usize = 1001;
 const CMD_DSH_DIR: usize = 1002;
 const CMD_MUTE: usize = 1003;
 const CMD_EXIT: usize = 1004;
+const CMD_TEST_SAY: usize = 1005;
 
 static PET: OnceLock<Mutex<PetState>> = OnceLock::new();
-static MUTED: AtomicBool = AtomicBool::new(false);
+static MUTED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
 
 struct PetState {
     hub_url: String,
     board_exe: PathBuf,
+    dry_run: bool,
 }
 
 #[derive(Debug, Parser)]
@@ -69,6 +75,9 @@ struct Cli {
     /// With --say: print `[say] TEXT` instead of speaking.
     #[arg(long)]
     dry_run: bool,
+    /// Connect to /api/events for N seconds, print event counts and exit.
+    #[arg(long)]
+    smoke_events: Option<u64>,
 }
 
 fn main() {
@@ -86,16 +95,201 @@ fn main() {
             }
         }
     }
-    let _ = &cli.token;
+    if let Some(seconds) = cli.smoke_events {
+        std::process::exit(run_smoke_events(&cli.hub_url, cli.token.clone(), seconds));
+    }
     let board_exe = resolve_board_exe(&cli.board);
     let _ = PET.set(Mutex::new(PetState {
-        hub_url: cli.hub_url,
+        hub_url: cli.hub_url.clone(),
         board_exe,
+        dry_run: cli.dry_run,
     }));
+    spawn_event_thread(
+        cli.hub_url.clone(),
+        cli.token.clone(),
+        muted_flag().clone(),
+        cli.dry_run,
+    );
     if let Err(err) = run_tray() {
         eprintln!("sa-pet: {err:#}");
         std::process::exit(1);
     }
+}
+
+fn muted_flag() -> &'static Arc<AtomicBool> {
+    MUTED.get_or_init(|| Arc::new(AtomicBool::new(false)))
+}
+
+/// Whether event-triggered speech is allowed right now.
+fn should_speak(muted: &AtomicBool) -> bool {
+    !muted.load(Ordering::SeqCst)
+}
+
+/// Speak `text` (or print in dry-run mode), ignoring the mute flag. Used by
+/// the explicit "测试播报" menu item.
+fn speak_now(dry_run: bool, text: &str) {
+    if dry_run {
+        println!("[say] {text}");
+    } else if let Err(err) = say(text) {
+        eprintln!("[say] error: {err:#}");
+    }
+}
+
+fn speak_guarded(muted: &AtomicBool, dry_run: bool, text: &str) {
+    if should_speak(muted) {
+        speak_now(dry_run, text);
+    }
+}
+
+/// Record the new status in `statuses` and decide whether to announce it.
+///
+/// * `打回` on first sight or on any change into it → announce.
+/// * `交付` only when the previous status was `验收` or `进行`.
+/// * Everything else only updates the map.
+fn summarize(
+    statuses: &mut HashMap<String, String>,
+    task_id: &str,
+    new_status: &str,
+) -> Option<String> {
+    let previous = statuses.insert(task_id.to_owned(), new_status.to_owned());
+    match new_status {
+        "打回" if previous.as_deref() != Some("打回") => {
+            Some(format!("任务 {task_id} 被打回"))
+        }
+        "交付" if matches!(previous.as_deref(), Some("验收") | Some("进行")) => {
+            Some(format!("任务 {task_id} 已完成"))
+        }
+        _ => None,
+    }
+}
+
+/// SSE thread: SAPI speech for `cursor.summary` and task state announcements.
+fn spawn_event_thread(
+    hub_url: String,
+    token: Option<String>,
+    muted: Arc<AtomicBool>,
+    dry_run: bool,
+) {
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build()
+        else {
+            eprintln!("[sse] cannot start tokio runtime");
+            return;
+        };
+        runtime.block_on(async move {
+            let mut stream = Box::pin(sa_client::event_stream(hub_url, token, None));
+            let mut statuses: HashMap<String, String> = HashMap::new();
+            let mut last_error: Option<String> = None;
+            while let Some(item) = stream.next().await {
+                match item {
+                    Err(err) => {
+                        let message = err.to_string();
+                        if last_error.as_deref() != Some(message.as_str()) {
+                            eprintln!("[sse] error: {message}");
+                            last_error = Some(message);
+                        }
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                    }
+                    Ok(event) => {
+                        last_error = None;
+                        match event.kind.as_str() {
+                            "cursor.summary" => {
+                                let Some(text) =
+                                    event.data.get("text").and_then(Value::as_str)
+                                else {
+                                    continue;
+                                };
+                                if !text.is_empty() {
+                                    speak_guarded(&muted, dry_run, text);
+                                }
+                            }
+                            "task.update" => {
+                                let Some(task_id) =
+                                    event.data.get("task_id").and_then(Value::as_str)
+                                else {
+                                    continue;
+                                };
+                                let Some(status) =
+                                    event.data.get("status").and_then(Value::as_str)
+                                else {
+                                    continue;
+                                };
+                                if let Some(message) = summarize(&mut statuses, task_id, status) {
+                                    speak_guarded(&muted, dry_run, &message);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        });
+    });
+}
+
+fn run_smoke_events(hub_url: &str, token: Option<String>, seconds: u64) -> i32 {
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("sa-pet smoke-events: cannot start tokio runtime: {err}");
+            return 1;
+        }
+    };
+    match runtime.block_on(smoke_events(hub_url.to_owned(), token, seconds)) {
+        Ok(counts) => {
+            println!(
+                "events: cursor.summary={} task.update={} board.changed={} other={}",
+                counts[0], counts[1], counts[2], counts[3]
+            );
+            0
+        }
+        Err(detail) => {
+            eprintln!("[sse] error: {detail}");
+            1
+        }
+    }
+}
+
+/// Reachability is checked with `/api/health` within 5s; then SSE events are
+/// counted for `seconds` (zero events is fine once connected).
+async fn smoke_events(
+    hub_url: String,
+    token: Option<String>,
+    seconds: u64,
+) -> Result<[usize; 4], String> {
+    let client = match token.clone() {
+        Some(token) => HubClient::new(&hub_url).with_token(token),
+        None => HubClient::new(&hub_url),
+    };
+    match tokio::time::timeout(Duration::from_secs(5), client.health()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => return Err(format!("{err:#}")),
+        Err(_) => return Err("hub health check timed out after 5s".to_owned()),
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
+    let mut counts = [0usize; 4];
+    let mut stream = Box::pin(sa_client::event_stream(hub_url, token, None));
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        match tokio::time::timeout(deadline - now, stream.next()).await {
+            Err(_) => break,
+            Ok(None) => break,
+            Ok(Some(Ok(event))) => {
+                let index = match event.kind.as_str() {
+                    "cursor.summary" => 0,
+                    "task.update" => 1,
+                    "board.changed" => 2,
+                    _ => 3,
+                };
+                counts[index] += 1;
+            }
+            Ok(Some(Err(_))) => {}
+        }
+    }
+    Ok(counts)
 }
 
 /// `--board` is resolved next to this executable when it exists; otherwise the
@@ -348,9 +542,10 @@ unsafe fn show_menu(hwnd: HWND) {
     let Ok(menu) = CreatePopupMenu() else { return };
     let _ = AppendMenuW(menu, MF_STRING, CMD_BOARD, w!("打开看板"));
     let _ = AppendMenuW(menu, MF_STRING, CMD_DSH_DIR, w!("打开 DSH 目录"));
-    let checked = if MUTED.load(Ordering::SeqCst) { MF_CHECKED.0 } else { MF_UNCHECKED.0 };
+    let checked = if muted_flag().load(Ordering::SeqCst) { MF_CHECKED.0 } else { MF_UNCHECKED.0 };
     CheckMenuItem(menu, CMD_MUTE as u32, checked);
     let _ = AppendMenuW(menu, MF_STRING, CMD_MUTE, w!("静音播报"));
+    let _ = AppendMenuW(menu, MF_STRING, CMD_TEST_SAY, w!("测试播报"));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("退出"));
 
@@ -374,7 +569,11 @@ unsafe fn show_menu(hwnd: HWND) {
         CMD_BOARD => open_board(),
         CMD_DSH_DIR => open_dsh_dir(),
         CMD_MUTE => {
-            toggle_mute(&MUTED);
+            toggle_mute(muted_flag());
+        }
+        CMD_TEST_SAY => {
+            let dry_run = pet_lock().dry_run;
+            speak_now(dry_run, "桌宠在线");
         }
         CMD_EXIT => {
             let _ = DestroyWindow(hwnd);
@@ -525,5 +724,42 @@ mod tests {
         assert_eq!(resolve_board_exe("definitely-not-there.exe"), PathBuf::from("definitely-not-there.exe"));
         let abs = std::env::temp_dir().join("x.exe");
         assert_eq!(resolve_board_exe(&abs.to_string_lossy()), abs);
+    }
+
+    #[test]
+    fn summarize_announces_rejected_first_sight_and_delivery_transitions() {
+        let mut statuses: HashMap<String, String> = HashMap::new();
+        assert_eq!(
+            summarize(&mut statuses, "p/T01", "打回").as_deref(),
+            Some("任务 p/T01 被打回")
+        );
+        assert_eq!(statuses.get("p/T01").map(String::as_str), Some("打回"));
+        assert_eq!(summarize(&mut statuses, "p/T01", "打回"), None);
+
+        let mut statuses: HashMap<String, String> = HashMap::new();
+        statuses.insert("p/T02".to_owned(), "验收".to_owned());
+        assert_eq!(
+            summarize(&mut statuses, "p/T02", "交付").as_deref(),
+            Some("任务 p/T02 已完成")
+        );
+        statuses.insert("p/T03".to_owned(), "进行".to_owned());
+        assert_eq!(
+            summarize(&mut statuses, "p/T03", "交付").as_deref(),
+            Some("任务 p/T03 已完成")
+        );
+
+        assert_eq!(summarize(&mut statuses, "p/T04", "待派"), None);
+        assert_eq!(summarize(&mut statuses, "p/T04", "交付"), None);
+        assert_eq!(statuses.get("p/T04").map(String::as_str), Some("交付"));
+    }
+
+    #[test]
+    fn muted_flag_suppresses_speech() {
+        let muted = AtomicBool::new(false);
+        assert!(should_speak(&muted));
+        muted.store(true, Ordering::SeqCst);
+        assert!(!should_speak(&muted));
+        assert!(!toggle_mute(&muted));
+        assert!(should_speak(&muted));
     }
 }
