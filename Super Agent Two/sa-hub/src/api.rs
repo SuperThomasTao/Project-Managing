@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::events::EventBus;
+use crate::runner::Runner;
 use crate::store::{self, Store};
 
 const JSON_CONTENT_TYPE: &str = "application/json; charset=utf-8";
@@ -32,6 +33,7 @@ pub struct AppState {
     pub token: Option<String>,
     pub bus: Arc<EventBus>,
     pub bridge_url: String,
+    pub runner: Arc<Runner>,
 }
 
 /// Build the axum router: public `/` + `/api/health`, everything else token-gated.
@@ -49,6 +51,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/events/cursor-summary", post(cursor_summary))
         .route("/api/deliverables/feedback", post(deliverable_feedback))
         .route("/api/agent-graph", get(agent_graph))
+        .route("/api/tasks/run", post(tasks_run))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -466,6 +469,25 @@ async fn agent_graph(State(state): State<Arc<AppState>>) -> Response {
     )
 }
 
+/// `POST /api/tasks/run`: queue a mock-lane run for a known project/task.
+async fn tasks_run(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
+    let project = body.get("project").and_then(Value::as_str).unwrap_or("").trim();
+    let task = body.get("task").and_then(Value::as_str).unwrap_or("").trim();
+    if project.is_empty() || task.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "project 或 task 缺失");
+    }
+    if !state.store.project_paths().contains_key(project) {
+        return json_error(StatusCode::NOT_FOUND, "project 未知");
+    }
+    let run_id = state
+        .runner
+        .submit(project.to_owned(), task.to_owned());
+    json_response(
+        StatusCode::ACCEPTED,
+        &json!({ "accepted": true, "run_id": run_id }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,11 +501,14 @@ mod tests {
     }
 
     fn app_with_bus(token: Option<&str>, bus: Arc<EventBus>) -> Router {
+        let store = Store::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data"));
+        let runner = Runner::new(store.clone(), bus.clone(), 2);
         router(Arc::new(AppState {
-            store: Store::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data")),
+            store,
             token: token.map(str::to_owned),
             bus,
             bridge_url: "http://127.0.0.1:1".to_owned(),
+            runner,
         }))
     }
 
@@ -729,11 +754,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("create temp data root");
         let bus = Arc::new(EventBus::new());
+        let store = Store::new(&root);
+        let runner = Runner::new(store.clone(), bus.clone(), 2);
         let state = Arc::new(AppState {
-            store: Store::new(&root),
+            store,
             token: None,
             bus,
             bridge_url: "http://127.0.0.1:1".to_owned(),
+            runner,
         });
         (router(state.clone()), state, root)
     }
@@ -832,11 +860,15 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("create temp data root");
+        let bus = Arc::new(EventBus::new());
+        let store = Store::new(&root);
+        let runner = Runner::new(store.clone(), bus.clone(), 2);
         let state = Arc::new(AppState {
-            store: Store::new(&root),
+            store,
             token: Some("secret".to_owned()),
-            bus: Arc::new(EventBus::new()),
+            bus,
             bridge_url: "http://127.0.0.1:1".to_owned(),
+            runner,
         });
         let app = router(state);
         let summary = json!({"text": "hi"});
@@ -861,6 +893,59 @@ mod tests {
             get_json(&app, "/api/agent-graph", Some("secret")).await.0,
             StatusCode::OK
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn tasks_run_validates_and_accepts() {
+        let app = app(None);
+        let (status, body) = post_json(&app, "/api/tasks/run", &json!({}), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "project 或 task 缺失");
+        let (status, _) = post_json(
+            &app,
+            "/api/tasks/run",
+            &json!({"project": "stage1-sample"}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, body) = post_json(
+            &app,
+            "/api/tasks/run",
+            &json!({"project": "no-such", "task": "T01"}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"], "project 未知");
+
+        let root = std::env::temp_dir().join(format!("sa-hub-api-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let harness = root.join("lab").join("p1").join("docs").join("harness");
+        std::fs::create_dir_all(&harness).expect("create harness dir");
+        std::fs::create_dir_all(root.join("runs").join("p1")).expect("create runs/p1 dir");
+        std::fs::write(harness.join("TASKS.md"), "- [ ] T01 - demo\n").expect("write TASKS.md");
+        let store = Store::new(&root);
+        let bus = Arc::new(EventBus::new());
+        let runner = Runner::new(store.clone(), bus.clone(), 2);
+        let app = router(Arc::new(AppState {
+            store,
+            token: None,
+            bus,
+            bridge_url: "http://127.0.0.1:1".to_owned(),
+            runner,
+        }));
+        let (status, body) = post_json(
+            &app,
+            "/api/tasks/run",
+            &json!({"project": "p1", "task": "T01"}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(body["accepted"], true);
+        assert!(body["run_id"].as_str().is_some_and(|id| !id.is_empty()));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

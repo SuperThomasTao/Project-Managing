@@ -51,7 +51,13 @@ fn poll_once(
         Some(_) => {}
     }
     *last_signature = Some(current);
+    publish_snapshot(bus, store);
+    Ok(())
+}
 
+/// Publish a `board.changed` event with state counts followed by one
+/// `task.update` event per task in the current snapshot.
+pub(crate) fn publish_snapshot(bus: &EventBus, store: &Store) {
     let snapshot = store.build_snapshot();
     let count = |state: &str| snapshot.tasks.iter().filter(|task| task.state == state).count();
     let counts = json!({
@@ -79,7 +85,6 @@ fn poll_once(
             }),
         );
     }
-    Ok(())
 }
 
 /// Lightweight change signature: run-dir json counts + max mtime, plus the

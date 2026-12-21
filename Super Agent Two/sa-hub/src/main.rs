@@ -9,6 +9,7 @@ use tracing_subscriber::EnvFilter;
 
 use sa_hub::api::{router, AppState};
 use sa_hub::events::EventBus;
+use sa_hub::runner::Runner;
 use sa_hub::store::Store;
 use sa_hub::watcher;
 
@@ -43,6 +44,10 @@ struct Cli {
     /// Base URL of the model bridge whose /health is reported by /api/health.
     #[arg(long, default_value = "http://127.0.0.1:8788")]
     bridge_url: String,
+
+    /// Maximum number of runs executing at the same time.
+    #[arg(long, default_value_t = 2)]
+    max_parallel: usize,
 }
 
 #[tokio::main]
@@ -80,11 +85,13 @@ async fn main() {
 
     let store = Arc::new(Store::new(&data_root));
     let bus = Arc::new(EventBus::new());
+    let runner = Runner::new(store.as_ref().clone(), bus.clone(), cli.max_parallel);
     let state = Arc::new(AppState {
         store: store.as_ref().clone(),
         token: cli.token.clone(),
         bus: bus.clone(),
         bridge_url: cli.bridge_url.clone(),
+        runner,
     });
     let _watcher = watcher::spawn(store, bus);
 

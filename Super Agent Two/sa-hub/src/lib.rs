@@ -4,6 +4,7 @@ pub mod api;
 pub mod batch;
 pub mod diff;
 pub mod events;
+pub mod runner;
 pub mod store;
 pub mod turns;
 pub mod watcher;
